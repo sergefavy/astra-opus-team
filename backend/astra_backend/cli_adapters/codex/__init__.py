@@ -9,6 +9,8 @@ contournée). L'écriture n'est possible que si le workflow l'autorise.
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -146,3 +148,87 @@ class CodexAdapter(CliAdapter):
             # Codex signale aussi des avertissements non bloquants sous forme d'items « error ».
             return [{"type": "warning", "message": item.get("message", "")}]
         return []
+
+
+# ---------------------------------------------------------------------------
+# Quota de l'abonnement ChatGPT utilisé par Codex
+# ---------------------------------------------------------------------------
+def codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+
+
+def read_codex_quota(home: Path | str | None = None, max_files: int = 5) -> dict[str, Any] | None:
+    """Dernier état de quota écrit par Codex dans ses journaux de session.
+
+    Lecture au mieux : on ne garde que le champ `rate_limits` (pourcentage utilisé,
+    fenêtre, heure de réinitialisation, offre). Le texte des conversations et les
+    fichiers d'authentification ne sont jamais lus ni renvoyés.
+    """
+    root = (Path(home) if home else codex_home()) / "sessions"
+    if not root.is_dir():
+        return None
+    # Chemins datés AAAA/MM/JJ/rollout-<horodatage>-… : l'ordre du chemin est l'ordre chronologique.
+    files = sorted(root.glob("*/*/*/rollout-*.jsonl"), key=lambda f: f.relative_to(root).as_posix(), reverse=True)
+    for f in files[:max_files]:
+        try:
+            with f.open("rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                size = fh.tell()
+                fh.seek(max(0, size - 512 * 1024))
+                lines = fh.read().decode("utf-8", "replace").splitlines()
+        except OSError:
+            continue
+        for line in reversed(lines):
+            if '"rate_limits"' not in line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            rl = (obj.get("payload") or {}).get("rate_limits") if isinstance(obj.get("payload"), dict) else obj.get("rate_limits")
+            if not isinstance(rl, dict):
+                continue
+            try:
+                summary = _quota_summary(rl, f.stat().st_mtime)
+            except (OSError, TypeError, ValueError):
+                summary = None
+            if summary:
+                return summary
+    return None
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _quota_summary(rl: dict[str, Any], observed_at: float) -> dict[str, Any] | None:
+    now = time.time()
+    windows = []
+    for w in (rl.get("primary"), rl.get("secondary")):
+        if not isinstance(w, dict) or _num(w.get("used_percent")) is None:
+            continue
+        resets_at = _num(w.get("resets_at"))
+        if resets_at is None and _num(w.get("resets_in_seconds")) is not None:
+            resets_at = observed_at + _num(w["resets_in_seconds"])
+        minutes = _num(w.get("window_minutes"))
+        if resets_at is not None:
+            expired = resets_at <= now
+        else:  # sans heure de réinitialisation, un relevé plus vieux que sa fenêtre ne dit plus rien
+            expired = minutes is None or observed_at + minutes * 60 <= now
+        windows.append({"used": _num(w["used_percent"]), "resets_at": resets_at, "minutes": minutes, "expired": expired})
+    if not windows:
+        return None
+    active = [w for w in windows if not w["expired"]]
+    if not active:
+        soonest = min(windows, key=lambda w: w["resets_at"] or 0)
+        return {"used_percent": 0.0, "window_minutes": soonest["minutes"], "resets_at": soonest["resets_at"], "reached": False,
+                "plan_type": rl.get("plan_type"), "observed_at": observed_at}
+    w = max(active, key=lambda x: x["used"])
+    return {
+        "used_percent": w["used"],
+        "window_minutes": w["minutes"],
+        "resets_at": w["resets_at"],
+        "reached": w["used"] >= 100 or (bool(rl.get("rate_limit_reached_type")) and len(active) == len(windows)),
+        "plan_type": rl.get("plan_type"),
+        "observed_at": observed_at,
+    }

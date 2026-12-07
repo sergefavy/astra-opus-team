@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { call } from "../lib/backend";
+import { call, copyText, isTauri, openChatGPT } from "../lib/backend";
+import { toast } from "../lib/store";
 import type { LiveRun, Message } from "../lib/types";
 import { AGENTS, Avatar, Icon, List, Markdown, time } from "../components/ui";
 
 export function MessageItem({ m }: { m: Message }) {
+  if (m.role === "system" && m.kind === "quota") return <QuotaCard m={m} />;
   if (m.role === "system") {
     return (
       <div className="msg system">
@@ -25,6 +27,45 @@ export function MessageItem({ m }: { m: Message }) {
           <span className="msg-time">{time(m.created_at)}</span>
         </div>
         <Body m={m} />
+      </div>
+    </div>
+  );
+}
+
+/** Quota de l'abonnement épuisé : on continue dans ChatGPT (site officiel) avec le contexte copié. */
+function QuotaCard({ m }: { m: Message }) {
+  const [open, setOpen] = useState(false);
+  const context: string = m.payload?.context ?? "";
+  const copy = async () => {
+    const ok = await copyText(context);
+    toast(ok ? "Contexte copié : collez-le dans ChatGPT (⌘V)." : "Copie impossible : ouvrez « Voir le contexte » et copiez-le à la main.", ok ? "info" : "error");
+    return ok;
+  };
+  const continueInChatGPT = async () => {
+    try {
+      if (isTauri()) {
+        await copy(); // la copie d'abord : elle exige que la fenêtre d'Astra ait encore le focus
+        await openChatGPT();
+      } else {
+        const opening = openChatGPT(); // window.open synchrone, sinon le navigateur bloque la fenêtre
+        await copy();
+        await opening;
+      }
+    } catch (e) {
+      toast(`ChatGPT n'a pas pu s'ouvrir : ${e}`, "error");
+    }
+  };
+  return (
+    <div className="msg system">
+      <div className="quota-card">
+        <div className="quota-title">⏳ <Markdown text={m.content} /></div>
+        <div className="row" style={{ justifyContent: "center", marginTop: 8 }}>
+          <button className="btn primary sm" onClick={continueInChatGPT}>Continuer dans ChatGPT</button>
+          <button className="btn sm" onClick={copy}>Copier le contexte</button>
+          <button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? "Masquer" : "Voir le contexte"}</button>
+        </div>
+        {open && <pre className="quota-context">{context}</pre>}
+        <div className="hint" style={{ marginTop: 6 }}>ChatGPT s'ouvre dans une fenêtre flottante avec votre propre connexion. ASTRA ne lit ni ne pilote cette fenêtre.</div>
       </div>
     </div>
   );

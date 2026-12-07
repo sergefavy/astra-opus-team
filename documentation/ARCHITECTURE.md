@@ -101,6 +101,12 @@ où elles étaient (les tâches déjà faites ne sont pas refaites).
   racines autorisées, adresse, tarifs et budget de l'API d'images). L'adresse de l'API d'images doit être en https.
   Toutes les décisions vont au journal d'audit ; une demande abandonnée ou expirée est enregistrée comme telle.
 - Secrets de l'application (clé GPT Image) dans le trousseau du système ; jamais de lecture des jetons des CLI.
+- Quota : un échec dont le message parle de limite d'usage marque le run `quota_reached` ; l'orchestrateur ne relance
+  pas l'agent (pas de seconde tentative de sortie structurée), remet la tâche en attente et arrête la mission.
+  L'état affiché vient du dernier champ `rate_limits` des journaux de session de Codex (`$CODEX_HOME/sessions`) :
+  seul ce champ est extrait, jamais le texte des conversations ni `auth.json`.
+- Fenêtres : seule la fenêtre `main` peut appeler le backend (`rpc`, redémarrage). La fenêtre ChatGPT charge le site
+  officiel, sans accès aux commandes de l'application.
 - Variables d'environnement internes retirées avant de lancer une CLI.
 - Sauvegarde SQLite à chaque démarrage (10 dernières conservées) et à la demande.
 

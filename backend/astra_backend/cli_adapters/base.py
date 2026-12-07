@@ -94,6 +94,17 @@ class RunResult:
     cancelled: bool = False
     stderr_tail: str = ""
     events: int = 0
+    quota_reached: bool = False  # limite d'usage de l'abonnement atteinte
+
+
+# Messages de limite d'usage des abonnements (Codex, Claude Code), testés seulement sur les échecs.
+# Volontairement étroits : « Disk quota exceeded », un 429 passager ou « rate limit » ne sont pas un quota d'abonnement.
+QUOTA_RE = re.compile(
+    r"usage[ _-]?limit|hit your (?:usage |session |weekly |daily )?limit|(?:\d+[- ]hour|weekly|daily|session) limit reached", re.I)
+
+
+def is_quota_error(text: str | None) -> bool:
+    return bool(text and QUOTA_RE.search(text))
 
 
 class CliError(RuntimeError):
@@ -313,8 +324,11 @@ class CliAdapter(ABC):
             error = "Interrompu par l'utilisateur."
         elif code not in (0, None) and not error:
             error = f"{self.display_name} s'est arrêté avec le code {code}. {stderr_tail.strip()[-600:]}"
+        ok = not error and code == 0 and not state.get("is_error")
+        quota = not ok and not timed_out and not handle.cancelled and (
+            is_quota_error(error) or is_quota_error(state.get("final_text") if state.get("is_error") else None))
         return RunResult(
-            ok=not error and code == 0 and not state.get("is_error"),
+            ok=ok,
             exit_code=code,
             session_id=state.get("session_id"),
             text=state.get("final_text") or "\n\n".join(state["text_parts"]),
@@ -324,6 +338,7 @@ class CliAdapter(ABC):
             cancelled=handle.cancelled,
             stderr_tail=stderr_tail,
             events=count,
+            quota_reached=quota,
         )
 
     async def cancel(self, run_id: str) -> bool:

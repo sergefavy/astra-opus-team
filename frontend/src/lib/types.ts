@@ -28,6 +28,17 @@ export interface AgentStatus {
   model: string | null;
   effort: string | null;
   running: RunInfo[];
+  quota?: AgentQuota;
+}
+
+export interface AgentQuota {
+  reached: boolean;
+  used_percent?: number;
+  window_minutes?: number | null;
+  resets_at?: number | null;
+  plan_type?: string | null;
+  message?: string;
+  hit_at?: number;
 }
 
 export interface ImageStatus {

@@ -22,7 +22,7 @@ interface Transport {
   kind: "tauri" | "websocket";
 }
 
-const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 class TauriTransport implements Transport {
   kind = "tauri" as const;
@@ -145,6 +145,32 @@ export async function openExternal(url: string) {
     const { openUrl } = await import("@tauri-apps/plugin-opener");
     await openUrl(url);
   } else window.open(url, "_blank", "noopener");
+}
+
+/** ChatGPT officiel (chatgpt.com) : fenêtre flottante dans l'app, onglet en mode navigateur. Connexion de l'utilisateur, jamais la nôtre. */
+export async function openChatGPT() {
+  if (isTauri()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("open_chatgpt");
+  } else window.open("https://chatgpt.com/", "_blank", "noopener");
+}
+
+/** Copie dans le presse-papiers, avec repli pour les webviews qui refusent l'API asynchrone. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  }
 }
 
 export async function revealPath(path: string) {

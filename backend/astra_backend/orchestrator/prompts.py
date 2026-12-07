@@ -38,6 +38,21 @@ def chat_prompt(user_text: str, context: str, previous: list[tuple[str, str]] | 
     return "\n\n".join(out)
 
 
+def handoff_prompt(project: dict[str, Any] | None, title: str, history: list[tuple[str, str]], context: str) -> str:
+    """Texte à coller dans ChatGPT quand l'abonnement de Codex ou de Claude Code est à court."""
+    out = ["Je travaille avec ASTRA-OPUS TEAM (GPT architecte via Codex, Claude développeur via Claude Code). "
+           "Le quota de l'outil est épuisé : je continue la conversation ici. Réponds en tenant compte du contexte suivant."]
+    if project:
+        out.append(f"## Projet\n\n{project['name']} — {project.get('description') or ''}".rstrip(" —"))
+    if context:
+        out.append(context[:6000])
+    if title:
+        out.append(f"## Conversation : {title}")
+    for who, text in history:
+        out.append(f"### {who}\n\n{text}")
+    return "\n\n".join(out)
+
+
 def plan_prompt(project: dict[str, Any], objective: str, context: str) -> str:
     return f"""{context}
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, confirmAsk } from "../lib/backend";
 import { act, refreshAgents, setState, useStore } from "../lib/store";
-import type { AgentId, AgentStatus } from "../lib/types";
+import type { AgentId, AgentQuota, AgentStatus } from "../lib/types";
 import { AGENTS, AgentStateChip, Icon, time } from "../components/ui";
 
 export function TeamPage() {
@@ -77,6 +77,7 @@ function AgentCard({ id, st }: { id: AgentId; st?: AgentStatus }) {
         <dt>Connexion</dt><dd>{st?.logged_in ? `${st.auth_method ?? ""}${st.auth_detail ? ` · ${st.auth_detail}` : ""}` : "—"}</dd>
         <dt>Modèle</dt><dd>{st?.model || "par défaut de la CLI"}{st?.effort ? ` · réflexion ${st.effort}` : ""}</dd>
         <dt>Droits</dt><dd>{id === "GPT_CODEX" ? "Lecture seule (bac à sable Codex)" : "Écriture dans le projet, commandes autorisées seulement"}</dd>
+        <dt>Quota</dt><dd><QuotaLine q={st?.quota} /></dd>
         <dt>Processus</dt><dd>{st?.running?.length ? `${st.running.length} en cours` : "aucun"}</dd>
       </dl>
       {st?.missing_features?.length ? <div className="small" style={{ color: "var(--err)", marginTop: 8 }}>Options manquantes : {st.missing_features.join(", ")}. Mettez la CLI à jour.</div> : null}
@@ -117,4 +118,22 @@ function RecentRuns() {
       )}
     </div>
   );
+}
+
+function QuotaLine({ q }: { q?: AgentQuota }) {
+  if (!q) return <>—</>;
+  const reset = q.resets_at ? resetLabel(q.resets_at) : null;
+  const win = q.window_minutes ? (q.window_minutes >= 1440 ? `${Math.round(q.window_minutes / 1440)} j` : `${Math.round(q.window_minutes / 60)} h`) : null;
+  if (q.reached) {
+    return <span style={{ color: "var(--err)" }}>Épuisé{reset ? ` · réinitialisation ${reset}` : ""}</span>;
+  }
+  if (q.used_percent == null) return <span className="muted">aucun refus observé</span>;
+  return <>{Math.round(q.used_percent)} % utilisé{win ? ` (fenêtre ${win})` : ""}{reset ? ` · réinitialisation ${reset}` : ""}{q.plan_type ? ` · offre ${q.plan_type}` : ""}</>;
+}
+
+function resetLabel(ts: number) {
+  const d = new Date(ts * 1000);
+  const hm = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === new Date().toDateString()) return `aujourd'hui ${hm}`;
+  return `${d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} ${hm}`;
 }

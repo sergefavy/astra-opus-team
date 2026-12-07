@@ -11,6 +11,7 @@ from typing import Any
 
 from ..cli_adapters import AgentStatus, ClaudeCodeAdapter, CliAdapter, CodexAdapter, RunRequest, RunResult
 from ..cli_adapters.base import spawn
+from ..cli_adapters.codex import read_codex_quota
 from ..config import data_dir
 from ..database import Database, new_id
 from ..events import EventBus
@@ -43,6 +44,7 @@ class AgentTeam:
         self._active: dict[str, dict[str, Any]] = {}
         self._adapters_by_run: dict[str, CliAdapter] = {}  # l'adaptateur qui détient le processus, même après reconfiguration
         self._logins: dict[str, Any] = {}
+        self._quota_hits: dict[str, dict[str, Any]] = {}  # dernier refus pour limite d'usage, par agent
         self.closing = False
 
     # -- adaptateurs (reconstruits à chaque appel : les paramètres peuvent changer)
@@ -70,8 +72,31 @@ class AgentTeam:
                 self._status_cache[agent] = await self.adapter(agent).status()
             st = self._status_cache[agent].to_dict()
             st.update({"role": ROLES[agent], "model": self.model_for(agent), "effort": self.effort_for(agent),
-                       "running": [r for r in self._active.values() if r["agent"] == agent]})
+                       "running": [r for r in self._active.values() if r["agent"] == agent],
+                       "quota": await self.quota(agent)})
             out[agent] = st
+        return out
+
+    async def quota(self, agent: str) -> dict[str, Any]:
+        """État du quota : refus observé par l'application, plus le relevé de Codex quand il existe."""
+        snap = None
+        if agent == "GPT_CODEX":
+            try:
+                snap = await asyncio.to_thread(read_codex_quota)
+            except Exception:  # noqa: BLE001 — journaux de Codex : format non garanti, jamais bloquant
+                snap = None
+        hit = self._quota_hits.get(agent)
+        if hit and snap:
+            r, now = snap.get("resets_at"), time.time()
+            reset_since_hit = isinstance(r, (int, float)) and hit["at"] < r <= now
+            newer_ok = (snap.get("observed_at") or 0) > hit["at"] and not snap.get("reached")
+            if reset_since_hit or newer_ok:
+                self._quota_hits.pop(agent, None)  # fenêtre réinitialisée, ou Codex a de nouveau répondu depuis
+                hit = None
+        out: dict[str, Any] = dict(snap or {})
+        out["reached"] = bool(hit) or bool(snap and snap.get("reached"))
+        if hit:
+            out["message"], out["hit_at"] = hit["message"], hit["at"]
         return out
 
     async def models(self, agent: str) -> list[str]:
@@ -171,6 +196,12 @@ class AgentTeam:
             self._active.pop(run_id, None)
             self._adapters_by_run.pop(run_id, None)
             shutil.rmtree(workdir, ignore_errors=True)
+        if result.quota_reached:
+            self._quota_hits[agent] = {"at": time.time(), "message": (result.error or "")[:500]}
+            self.db.audit(agent, "quota.reached", ctx.project_id or "", {"run_id": run_id})
+            self.bus.emit("agents.quota", {"agent": agent, "reached": True})
+        elif result.ok and self._quota_hits.pop(agent, None):
+            self.bus.emit("agents.quota", {"agent": agent, "reached": False})
         status = "cancelled" if result.cancelled else ("completed" if result.ok else "failed")
         self.db.update("runs", "id", run_id, {"status": status, "session_id": result.session_id, "usage": result.usage,
                                               "exit_code": result.exit_code, "error": result.error, "ended_at": time.time()})

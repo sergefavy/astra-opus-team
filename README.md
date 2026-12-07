@@ -19,7 +19,10 @@ Vous ──► GPT analyse ──► tâches (DEVELOPMENT_REQUEST) ──► Cla
 
 ## Fonctionnalités
 
+- Application de barre de menus : fenêtre flottante au-dessus des autres, sans icône dans le Dock.
 - Conversation avec GPT, Claude ou toute l'équipe, en streaming, avec reprise des sessions des CLI.
+- Quota de Codex ou de Claude Code épuisé : carte « Continuer dans ChatGPT » qui copie le contexte et ouvre
+  chatgpt.com (votre connexion) dans une fenêtre flottante ; état du quota Codex sur la page Équipe.
 - Missions complètes GPT → Claude → GPT, pause, reprise (y compris après redémarrage), annulation, relance.
 - Contrats JSON validés entre agents (`backend/astra_backend/schemas/`), transmis aux CLI comme sortie structurée
   (`codex exec --output-schema`, `claude --json-schema`) puis **revérifiés** : les fichiers déclarés par Claude
@@ -82,7 +85,7 @@ npm run dev:web          # http://127.0.0.1:1420
 Tests :
 
 ```bash
-npm run test:backend     # 53 tests, CLI simulées, aucun compte requis
+npm run test:backend     # 66 tests, CLI simulées, aucun compte requis
 ```
 
 ```bash

@@ -3,7 +3,8 @@
 
 Reproduit le format JSONL réel de `codex exec --json` (voir fixtures/codex_exec_real.jsonl).
 Variables : FAKE_STATE_DIR (compteurs), FAKE_REVIEW_VERDICTS (ex. "CHANGES_REQUESTED,APPROVED"),
-FAKE_LOGGED_OUT=1, FAKE_OLD=1 (sans --output-schema), FAKE_SLOW=secondes, FAKE_FAIL=1.
+FAKE_LOGGED_OUT=1, FAKE_OLD=1 (sans --output-schema), FAKE_SLOW=secondes, FAKE_FAIL=1,
+FAKE_QUOTA=1 (limite d'usage atteinte ; texte du message non vérifié contre un vrai quota).
 """
 import json
 import os
@@ -48,6 +49,7 @@ if not args or args[0] != "exec":
     sys.exit(2)
 
 prompt = sys.stdin.read()
+counter("exec")
 open(os.path.join(os.environ.get("FAKE_STATE_DIR", "."), "codex-last-argv.json"), "w").write(json.dumps(args))
 thread = args[args.index("resume") + 1] if "resume" in args else str(uuid.uuid4())
 emit({"type": "thread.started", "thread_id": thread})
@@ -57,6 +59,11 @@ emit({"type": "turn.started"})
 slow = float(os.environ.get("FAKE_SLOW", "0") or 0)
 if slow:
     time.sleep(slow)
+if os.environ.get("FAKE_QUOTA"):
+    msg = "You've hit your usage limit. Upgrade to Pro or try again in 3 hours 12 minutes."
+    emit({"type": "error", "message": msg})
+    emit({"type": "turn.failed", "error": {"message": msg}})
+    sys.exit(1)
 if os.environ.get("FAKE_FAIL"):
     emit({"type": "turn.failed", "error": {"message": "échec simulé"}})
     sys.exit(1)

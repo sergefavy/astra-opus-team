@@ -2,6 +2,11 @@
 
 ## 1. Premier lancement
 
+ASTRA vit dans la **barre de menus** (en haut de l'écran), pas dans le Dock. Cliquez sur son icône pour afficher ou
+masquer la fenêtre, qui flotte au-dessus des autres applications et vous suit d'un bureau à l'autre. Le menu de
+l'icône (clic droit) propose : Afficher/Masquer, Garder au premier plan, Ouvrir ChatGPT, Quitter. Fermer la fenêtre
+la masque seulement ; **Quitter** arrête l'application et ses agents.
+
 1. Ouvrez **Équipe d'agents** : GPT (Codex) et Claude (Claude Code) doivent être « Connecté ».
    Sinon, cliquez sur **Se connecter** (navigateur, connexion officielle) — voir [CONNEXION.md](CONNEXION.md).
 2. Dans **Paramètres**, choisissez le modèle de GPT si votre configuration Codex n'en fixe pas un compatible.
@@ -24,6 +29,21 @@ Dans le compositeur, mode **Discussion** :
 
 Les réponses s'affichent en direct, avec les commandes, outils et fichiers touchés. **Arrêter** interrompt l'agent.
 Chaque conversation reprend la session de chaque CLI : le contexte est conservé d'un message à l'autre.
+
+### Quand le quota de Codex ou de Claude Code est épuisé
+
+Les abonnements limitent l'usage de Codex et de Claude Code, alors que la conversation sur chatgpt.com reste
+disponible. Quand une CLI répond « limite atteinte », ASTRA affiche une carte **Quota épuisé** (avec l'heure de
+réinitialisation quand Codex la fournit) :
+
+- **Continuer dans ChatGPT** copie un résumé prêt à coller (projet, mémoire, derniers échanges, votre demande) et ouvre
+  ChatGPT dans une fenêtre flottante. Vous vous y connectez vous-même ; collez avec ⌘V.
+- **Copier le contexte** / **Voir le contexte** : pour le coller ailleurs ou le relire.
+
+ASTRA ne lit pas, ne remplit pas et ne pilote pas la fenêtre ChatGPT : c'est le site officiel, utilisé par vous.
+La page **Équipe d'agents** affiche l'état du quota de Codex (pourcentage utilisé, fenêtre, réinitialisation).
+Une mission qui atteint le quota s'arrête (« Quota … épuisé ») sans nouvelle tentative ; **Reprendre** la relance au
+même endroit une fois le quota rétabli.
 
 ## 4. Lancer une mission
 

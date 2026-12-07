@@ -46,6 +46,10 @@ class MissionCancelled(Exception):
     pass
 
 
+class QuotaReached(RuntimeError):
+    """Limite d'usage de l'abonnement atteinte : inutile de relancer l'agent tout de suite."""
+
+
 class Orchestrator:
     def __init__(self, db: Database, bus: EventBus, team: AgentTeam, projects: ProjectManager, memory: Memory,
                  approvals: Approvals, locks: ProjectLocks):
@@ -145,6 +149,14 @@ class Orchestrator:
         finally:
             if locked:
                 self.locks.release(project["id"])
+        if res.quota_reached:
+            # Codex ou Claude Code a atteint la limite de l'abonnement : on propose de continuer dans
+            # ChatGPT (site officiel, connexion de l'utilisateur) avec le contexte prêt à coller.
+            quota = await self.team.quota(agent)
+            handoff = prompts.handoff_prompt(project, conv.get("title") or "", self._history(conv["id"]), self._context(project))
+            self.add_message(conv["id"], "system", self._quota_text(agent, quota, mission=False), kind="quota", run_id=run_id,
+                             payload={"agent": agent, "resets_at": quota.get("resets_at"), "context": handoff, "error": res.error})
+            return None
         if res.ok:
             payload: dict[str, Any] = {"usage": res.usage}
             if develop and project and base:
@@ -153,6 +165,34 @@ class Orchestrator:
             return res.text
         self.add_message(conv["id"], "system", f"{_agent_name(agent)} : {res.error or 'échec'}", kind="error", run_id=run_id)
         return None
+
+    def _history(self, conversation_id: str, limit: int = 12, max_chars: int = 12000) -> list[tuple[str, str]]:
+        """Derniers échanges lisibles de la conversation (utilisateur et agents), du plus ancien au plus récent."""
+        rows = [m for m in self.messages(conversation_id) if m["role"] in ("user", "agent") and m["kind"] in ("text", None)]
+        out: list[tuple[str, str]] = []
+        total = 0
+        for m in reversed(rows[-limit:]):
+            who = "Utilisateur" if m["role"] == "user" else _agent_name(m.get("agent") or "")
+            text = (m["content"] or "")[:3000]
+            if total + len(text) > max_chars and out:
+                break
+            total += len(text)
+            out.append((who, text))
+        return list(reversed(out))
+
+    def _quota_text(self, agent: str, quota: dict[str, Any], mission: bool) -> str:
+        tool = "Codex" if agent == "GPT_CODEX" else "Claude Code"
+        when = ""
+        if isinstance(quota.get("resets_at"), (int, float)) and quota["resets_at"] > time.time():
+            t = time.localtime(quota["resets_at"])
+            same_day = time.strftime("%Y%m%d", t) == time.strftime("%Y%m%d")
+            when = f" Réinitialisation prévue {'à' if same_day else 'le'} {time.strftime('%H:%M' if same_day else '%d/%m à %H:%M', t)}."
+        if mission:
+            return f"Quota {tool} épuisé (limite de l'abonnement).{when} Reprenez la mission quand le quota est rétabli."
+        return f"Quota {tool} épuisé (limite de l'abonnement).{when} Vous pouvez continuer dans ChatGPT avec le contexte copié."
+
+    async def _raise_quota(self, agent: str) -> None:
+        raise QuotaReached(self._quota_text(agent, await self.team.quota(agent), mission=True))
 
     async def stop_chat(self, conversation_id: str) -> None:
         await self.team.cancel_where(conversation_id=conversation_id, purpose="chat")
@@ -441,6 +481,9 @@ class Orchestrator:
             if res.cancelled or m["id"] in self._cancel_flags:
                 self._task(task["id"], status="PENDING")
                 raise MissionCancelled()
+            if res.quota_reached:
+                self._task(task["id"], status="PENDING")  # la tâche sera reprise telle quelle
+                await self._raise_quota("CLAUDE_CODE")
             report, problems = self._normalize_report(req_payload["task_id"], res)
             verification = await self._verify(project, base_sha, report)
             if verification["mismatch"]:
@@ -578,6 +621,8 @@ class Orchestrator:
             run_id, res = await self.team.run(agent, req, RunContext(m["conversation_id"], m["project_id"], m["id"], None, purpose))
             if res.cancelled or m["id"] in self._cancel_flags:
                 raise MissionCancelled()
+            if res.quota_reached:
+                await self._raise_quota(agent)  # pas de nouvelle tentative : elle consommerait le reste du quota
             data = res.structured if isinstance(res.structured, dict) else extract_json(res.text)
             if res.ok or data:
                 try:

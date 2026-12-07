@@ -190,6 +190,9 @@ export function handleEvent(name: string, data: any) {
       });
       refreshAgentsSoon();
       break;
+    case "agents.quota":
+      refreshAgentsSoon();
+      break;
     case "mission.updated":
     case "tasks.updated":
       if (data.id || data.mission_id) scheduleMissionReload(data.id ?? data.mission_id);

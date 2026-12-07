@@ -4,7 +4,7 @@
 Reproduit le format réel de `claude -p --output-format stream-json --verbose
 --include-partial-messages` (voir fixtures/claude_stream_real.jsonl).
 Variables : FAKE_LOGGED_OUT=1, FAKE_OLD=1, FAKE_SLOW=secondes, FAKE_UNSTRUCTURED=1,
-FAKE_STATE_DIR.
+FAKE_STATE_DIR, FAKE_QUOTA=1 (limite d'usage de l'abonnement atteinte).
 """
 import json
 import os
@@ -46,6 +46,11 @@ emit({"type": "system", "subtype": "init", "session_id": session, "model": "fake
 slow = float(os.environ.get("FAKE_SLOW", "0") or 0)
 if slow:
     time.sleep(slow)
+
+if os.environ.get("FAKE_QUOTA"):
+    emit({"type": "result", "subtype": "success", "is_error": True, "result": "Claude AI usage limit reached|1796738972",
+          "session_id": session, "usage": {}, "total_cost_usd": 0})
+    sys.exit(1)
 
 schema = json.loads(args[args.index("--json-schema") + 1]) if "--json-schema" in args else {}
 props = schema.get("properties", {})

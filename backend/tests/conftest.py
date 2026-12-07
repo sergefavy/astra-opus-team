@@ -30,6 +30,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("ASTRA_DATA_DIR", str(data))
     monkeypatch.setenv("ASTRA_SECRETS_IN_MEMORY", "1")
     monkeypatch.setenv("FAKE_STATE_DIR", str(state))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))  # jamais le vrai ~/.codex de la machine
     bins = tmp_path / "bin"
     return {
         "tmp": tmp_path,

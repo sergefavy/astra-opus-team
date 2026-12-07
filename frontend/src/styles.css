@@ -190,10 +190,15 @@ a { color: var(--accent); }
 .msg-time { font-size: 11px; color: var(--text-3); margin-left: auto; }
 .msg-body { min-width: 0; overflow-wrap: anywhere; }
 .msg.user .msg-body { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
-.msg.system { grid-template-columns: 1fr; padding: 4px 0; }
+.msg.system { grid-template-columns: minmax(0, 1fr); padding: 4px 0; }
 .sys-line { display: flex; gap: 8px; align-items: center; justify-content: center; color: var(--text-3); font-size: 12.5px; text-align: center; }
 .sys-line.error { color: var(--err); }
 .sys-line.warning { color: var(--warn); }
+.quota-card { margin: 0 auto; width: 100%; max-width: 620px; min-width: 0; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); background: color-mix(in srgb, var(--warn) 7%, var(--bg-elev)); border-radius: var(--radius-lg); padding: 12px 14px; text-align: center; }
+.quota-title { display: flex; gap: 8px; justify-content: center; align-items: baseline; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.quota-card .row { flex-wrap: wrap; }
+.quota-title p { margin: 0; }
+.quota-context { text-align: left; max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; background: var(--bg-sunk); border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; }
 
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 10px; }
