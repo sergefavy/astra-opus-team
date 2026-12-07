@@ -12,7 +12,6 @@
     "dialog:allow-ask",
     "opener:allow-open-url",
     "opener:allow-reveal-item-in-dir",
-    "core:window:allow-hide",
     "core:window:allow-start-dragging"
   ]
 }

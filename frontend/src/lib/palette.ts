@@ -9,9 +9,10 @@ export function setupPalette() {
   if (!isTauri()) return;
   document.documentElement.classList.add("palette");
 
+  // Côté Rust : masque la fenêtre et rend le clavier à l'application d'avant.
   const hide = async () => {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().hide();
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("hide_main");
   };
 
   // Phase de capture : une boîte de dialogue ouverte garde Échap pour elle.

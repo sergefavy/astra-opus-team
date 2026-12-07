@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tauri::image::Image;
@@ -244,31 +244,79 @@ fn place_top_right(win: &WebviewWindow) {
     let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
 }
 
-fn show(win: &WebviewWindow) {
+/// Affiche une fenêtre et active l'application (sans icône dans le Dock, macOS ne le fait pas tout seul).
+fn show(app: &AppHandle, win: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
     let _ = win.show();
     let _ = win.unminimize();
     let _ = win.set_focus();
 }
 
-fn toggle_main(app: &AppHandle, anchor: Option<&tauri::Rect>) {
-    let Some(win) = app.get_webview_window("main") else { return };
-    if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
-        let _ = win.hide();
-        return;
-    }
-    if let Some(rect) = anchor {
-        if !win.is_visible().unwrap_or(false) {
-            place_near(&win, rect);
+/// Masque Astra et rend le clavier à l'application d'avant (sauf si la fenêtre ChatGPT reste ouverte).
+fn conceal(app: &AppHandle, win: &WebviewWindow) {
+    let _ = win.hide();
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    #[cfg(target_os = "macos")]
+    {
+        let chatgpt_open = app.get_webview_window("chatgpt").map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
+        if !chatgpt_open {
+            let _ = app.hide();
         }
     }
-    show(&win);
+}
+
+static LAST_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Bascule sur la seule visibilité : « avoir le focus » n'est pas fiable pour une app de barre de menus
+/// (fenêtre visible mais non clé → l'ancien test la réaffichait au lieu de la masquer, un appui sur deux).
+fn toggle_main(app: &AppHandle, anchor: Option<&tauri::Rect>, source: &str) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let now = now_ms();
+    let last = LAST_TOGGLE_MS.swap(now, Ordering::SeqCst);
+    if now.saturating_sub(last) < 300 {
+        eprintln!("[astra] {source} : appui doublé ignoré ({} ms)", now.saturating_sub(last));
+        return;
+    }
+    let visible = win.is_visible().unwrap_or(false);
+    if visible {
+        conceal(app, &win);
+    } else {
+        if let Some(rect) = anchor {
+            place_near(&win, rect);
+        }
+        show(app, &win);
+    }
+    eprintln!(
+        "[astra] {source} : {} (visible={}, clé={})",
+        if visible { "masquée" } else { "affichée" },
+        win.is_visible().unwrap_or(false),
+        win.is_focused().unwrap_or(false)
+    );
+}
+
+#[tauri::command]
+async fn hide_main(window: Window, app: AppHandle) -> Result<(), String> {
+    only_main(&window).map_err(|e| e.to_string())?;
+    if let Some(win) = app.get_webview_window("main") {
+        conceal(&app, &win);
+        eprintln!("[astra] clavier (Échap/⌘W) : masquée");
+    }
+    Ok(())
 }
 
 /// ChatGPT (site officiel, connexion de l'utilisateur) dans une fenêtre flottante à côté d'Astra.
 /// La page n'a aucun accès au backend (voir `only_main`) ; l'application ne lit jamais ses cookies.
 fn open_chatgpt_window(app: &AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("chatgpt") {
-        show(&win);
+        show(app, &win);
         return Ok(());
     }
     let url = "https://chatgpt.com/".parse().map_err(|e| format!("{e}"))?;
@@ -289,7 +337,7 @@ fn open_chatgpt_window(app: &AppHandle) -> Result<(), String> {
             let _ = win.set_position(tauri::PhysicalPosition::new(x, pos.y as f64));
         }
     }
-    show(&win);
+    show(app, &win);
     Ok(())
 }
 
@@ -317,11 +365,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
-                toggle_main(tray.app_handle(), Some(&rect));
+                toggle_main(tray.app_handle(), Some(&rect), "icône");
             }
         })
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "toggle" => toggle_main(app, None),
+            "toggle" => toggle_main(app, None, "menu"),
             "pin" => {
                 let on = pin_item.is_checked().unwrap_or(true);
                 PINNED.store(on, Ordering::SeqCst);
@@ -352,13 +400,13 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     if event.state() == ShortcutState::Pressed && *shortcut == open_shortcut() {
-                        toggle_main(app, None);
+                        toggle_main(app, None, "raccourci");
                     }
                 })
                 .build(),
         )
         .manage(backend.clone())
-        .invoke_handler(tauri::generate_handler![rpc, backend_state, restart_backend, open_chatgpt])
+        .invoke_handler(tauri::generate_handler![rpc, backend_state, restart_backend, open_chatgpt, hide_main])
         .on_window_event(|window, event| {
             // Fermer la fenêtre principale la masque : l'application reste dans la barre de menus.
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -379,7 +427,7 @@ pub fn run() {
             }
             if let Some(win) = app.get_webview_window("main") {
                 place_top_right(&win);
-                show(&win);
+                show(app.handle(), &win);
             }
             let handle = app.handle().clone();
             let state = backend.clone();
