@@ -5,12 +5,15 @@
 //! Aucune logique métier ici, aucun port réseau ouvert.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::{oneshot, Mutex};
@@ -29,8 +32,18 @@ struct Backend {
 
 type Shared = Arc<Backend>;
 
+/// Seule l'interface d'Astra (fenêtre « main ») peut parler au backend ; la page ChatGPT, jamais.
+fn only_main(window: &Window) -> Result<(), Value> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err(json!({"code": "forbidden", "message": "Fenêtre non autorisée."}))
+    }
+}
+
 #[tauri::command]
-async fn rpc(state: State<'_, Shared>, method: String, params: Option<Value>) -> Result<Value, Value> {
+async fn rpc(window: Window, state: State<'_, Shared>, method: String, params: Option<Value>) -> Result<Value, Value> {
+    only_main(&window)?;
     let id = state.next_id.fetch_add(1, Ordering::SeqCst) + 1;
     let (tx, rx) = oneshot::channel();
     state.pending.lock().await.insert(id, tx);
@@ -64,7 +77,8 @@ async fn rpc(state: State<'_, Shared>, method: String, params: Option<Value>) ->
 
 /// Infos du backend si déjà prêt (l'événement `app.ready` a pu partir avant l'abonnement de l'interface).
 #[tauri::command]
-async fn backend_state(state: State<'_, Shared>) -> Result<Value, String> {
+async fn backend_state(window: Window, state: State<'_, Shared>) -> Result<Value, String> {
+    only_main(&window).map_err(|e| e.to_string())?;
     Ok(json!({
         "ready": state.ready.lock().await.clone(),
         "exit": state.exit.lock().await.clone(),
@@ -98,7 +112,8 @@ async fn stop_backend(state: &Shared, grace: Duration) {
 }
 
 #[tauri::command]
-async fn restart_backend(app: AppHandle, state: State<'_, Shared>) -> Result<(), String> {
+async fn restart_backend(window: Window, app: AppHandle, state: State<'_, Shared>) -> Result<(), String> {
+    only_main(&window).map_err(|e| e.to_string())?;
     stop_backend(state.inner(), Duration::from_secs(8)).await;
     *state.ready.lock().await = None;
     *state.exit.lock().await = None;
@@ -176,6 +191,147 @@ async fn handle_line(app: &AppHandle, state: &Shared, bytes: &[u8]) {
     }
 }
 
+// -- Fenêtres flottantes et barre de menus -------------------------------------------------
+
+const MARGIN: f64 = 8.0;
+
+/// Place la fenêtre sous l'icône de la barre de menus (macOS) ou au-dessus de la zone de notification (Windows).
+/// « Toujours au premier plan » (menu de l'icône) : vaut pour Astra et pour la fenêtre ChatGPT.
+static PINNED: AtomicBool = AtomicBool::new(true);
+
+fn place_near(win: &WebviewWindow, rect: &tauri::Rect) {
+    let mut scale = win.scale_factor().unwrap_or(1.0);
+    let probe = rect.position.to_physical::<f64>(scale);
+    // Écran de l'icône (plusieurs écrans : la fenêtre peut être restée sur un autre).
+    let monitor = win.monitor_from_point(probe.x, probe.y).ok().flatten().or_else(|| win.current_monitor().ok().flatten());
+    if let Some(m) = &monitor {
+        scale = m.scale_factor();
+    }
+    let pos = rect.position.to_physical::<f64>(scale);
+    let size = rect.size.to_physical::<f64>(scale);
+    let Ok(outer) = win.outer_size() else { return };
+    let (w, h) = (outer.width as f64, outer.height as f64);
+    let mut x = pos.x + size.width / 2.0 - w / 2.0;
+    let mut y = pos.y + size.height + 4.0 * scale;
+    if let Some(m) = monitor {
+        let (mx, my) = (m.position().x as f64, m.position().y as f64);
+        let (mw, mh) = (m.size().width as f64, m.size().height as f64);
+        if pos.y > my + mh / 2.0 {
+            y = pos.y - h - 4.0 * scale; // zone de notification en bas (Windows)
+        }
+        x = x.min(mx + mw - w - MARGIN * scale).max(mx + MARGIN * scale);
+        y = y.min(my + mh - h - MARGIN * scale).max(my);
+    }
+    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+/// Premier affichage : coin supérieur droit de l'écran, sous la barre de menus.
+fn place_top_right(win: &WebviewWindow) {
+    let Ok(Some(m)) = win.primary_monitor() else { return };
+    let scale = m.scale_factor();
+    let Ok(outer) = win.outer_size() else { return };
+    let x = m.position().x as f64 + m.size().width as f64 - outer.width as f64 - 12.0 * scale;
+    let y = m.position().y as f64 + 34.0 * scale;
+    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+fn show(win: &WebviewWindow) {
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+}
+
+fn toggle_main(app: &AppHandle, anchor: Option<&tauri::Rect>) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
+        let _ = win.hide();
+        return;
+    }
+    if let Some(rect) = anchor {
+        if !win.is_visible().unwrap_or(false) {
+            place_near(&win, rect);
+        }
+    }
+    show(&win);
+}
+
+/// ChatGPT (site officiel, connexion de l'utilisateur) dans une fenêtre flottante à côté d'Astra.
+/// La page n'a aucun accès au backend (voir `only_main`) ; l'application ne lit jamais ses cookies.
+fn open_chatgpt_window(app: &AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("chatgpt") {
+        show(&win);
+        return Ok(());
+    }
+    let url = "https://chatgpt.com/".parse().map_err(|e| format!("{e}"))?;
+    let win = WebviewWindowBuilder::new(app, "chatgpt", WebviewUrl::External(url))
+        .title("ChatGPT — ASTRA-OPUS TEAM")
+        .inner_size(560.0, 780.0)
+        .min_inner_size(420.0, 500.0)
+        .always_on_top(PINNED.load(Ordering::SeqCst))
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()
+        .map_err(|e| format!("Fenêtre ChatGPT impossible : {e}"))?;
+    if let (Some(main), Ok(size)) = (app.get_webview_window("main"), win.outer_size()) {
+        if let (Ok(pos), Ok(Some(m))) = (main.outer_position(), main.current_monitor()) {
+            let scale = m.scale_factor();
+            let x = (pos.x as f64 - size.width as f64 - 10.0 * scale).max(m.position().x as f64 + MARGIN * scale);
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, pos.y as f64));
+        }
+    }
+    show(&win);
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_chatgpt(window: Window, app: AppHandle) -> Result<(), String> {
+    only_main(&window).map_err(|e| e.to_string())?;
+    open_chatgpt_window(&app)
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let handle = app.handle();
+    let toggle = MenuItem::with_id(handle, "toggle", "Afficher / masquer Astra", true, None::<&str>)?;
+    let pin = CheckMenuItem::with_id(handle, "pin", "Toujours au premier plan", true, true, None::<&str>)?;
+    let chatgpt = MenuItem::with_id(handle, "chatgpt", "Ouvrir ChatGPT", true, None::<&str>)?;
+    let quit = MenuItem::with_id(handle, "quit", "Quitter ASTRA-OPUS TEAM", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        handle,
+        &[&toggle, &pin, &PredefinedMenuItem::separator(handle)?, &chatgpt, &PredefinedMenuItem::separator(handle)?, &quit],
+    )?;
+    let pin_item = pin.clone();
+    TrayIconBuilder::with_id("astra")
+        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray-template.png"))?)
+        .tooltip("ASTRA-OPUS TEAM")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
+                toggle_main(tray.app_handle(), Some(&rect));
+            }
+        })
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            "toggle" => toggle_main(app, None),
+            "pin" => {
+                let on = pin_item.is_checked().unwrap_or(true);
+                PINNED.store(on, Ordering::SeqCst);
+                for label in ["main", "chatgpt"] {
+                    if let Some(win) = app.get_webview_window(label) {
+                        let _ = win.set_always_on_top(on);
+                    }
+                }
+            }
+            "chatgpt" => {
+                let _ = open_chatgpt_window(app);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let backend: Shared = Arc::new(Backend::default());
@@ -184,8 +340,25 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(backend.clone())
-        .invoke_handler(tauri::generate_handler![rpc, backend_state, restart_backend])
+        .invoke_handler(tauri::generate_handler![rpc, backend_state, restart_backend, open_chatgpt])
+        .on_window_event(|window, event| {
+            // Fermer la fenêtre principale la masque : l'application reste dans la barre de menus.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(move |app| {
+            // Barre de menus seulement : ni Dock ni sélecteur d'applications.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            build_tray(app)?;
+            if let Some(win) = app.get_webview_window("main") {
+                place_top_right(&win);
+                show(&win);
+            }
             let handle = app.handle().clone();
             let state = backend.clone();
             tauri::async_runtime::spawn(async move {
