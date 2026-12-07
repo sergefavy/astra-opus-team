@@ -2,7 +2,7 @@
 
 | Plateforme | Format | Construit par |
 |---|---|---|
-| macOS Apple Silicon | `.dmg` (+ `.app`) | `npm run app:build` sur un Mac arm64, ou CI `macos-14` |
+| macOS Apple Silicon | `.dmg` (+ `.app`) | `npm run app:build` sur un Mac arm64, ou CI `macos-latest` |
 | macOS Intel | `.dmg` | CI `macos-15-intel` (PyInstaller ne produit pas de binaire x86_64 depuis un Python arm64) |
 | Windows 10/11 x64 | `.msi` (WiX) et `-setup.exe` (NSIS, installation par utilisateur, désinstallation propre) | CI `windows-latest` |
 
