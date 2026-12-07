@@ -1,0 +1,44 @@
+# Limitations connues
+
+Liste honnête de ce qui n'est pas fait ou pas vérifié dans la version 0.1.0.
+
+## Vérifié / non vérifié
+
+| Élément | État |
+|---|---|
+| macOS Apple Silicon : backend, interface, mission réelle Codex → Claude → Codex, fusion protégée | Vérifié sur machine réelle (Codex CLI 0.174, Claude Code 2.1) |
+| Installateur macOS arm64 (`.dmg`) | Construit et lancé localement |
+| macOS Intel | Construit seulement par la CI (`macos-15-intel`), jamais lancé |
+| Windows (`.msi`, `-setup.exe`) | Construit seulement par la CI ; **aucun test manuel** sur Windows |
+| GPT Image | Testé contre un faux serveur local reproduisant l'API ; **jamais appelé sur la vraie API** (aucune clé fournie) |
+| Linux | Non visé (le code n'utilise rien de spécifique, mais aucun paquet n'est produit) |
+
+## Intégrations
+
+- **Formats des CLI** : les sorties `codex exec --json` et `claude -p --output-format stream-json` ne sont pas des
+  API stables. Une mise à jour peut changer un champ ; la normalisation tolère les événements inconnus, mais un
+  changement profond demandera une mise à jour de l'adaptateur. Les fixtures réelles sont dans `backend/tests/fixtures/`.
+- **Modèle Codex** : si `~/.codex/config.toml` impose un modèle indisponible pour un compte ChatGPT, il faut choisir
+  un modèle dans les paramètres de l'application.
+- **Sortie structurée stricte côté OpenAI** : les schémas sont simplifiés pour Codex (`pattern`, `minItems`… retirés),
+  puis la sortie est revalidée contre le schéma complet par l'orchestrateur.
+- **Windows + `claude.cmd`** : le schéma JSON est passé en argument (`--json-schema`). Si Claude Code est installé
+  comme script `.cmd`, les guillemets d'un long argument peuvent être mal transmis par `cmd.exe`. Non testé.
+- **Commandes de Claude** : seules les commandes listées pour le projet sont autorisées ; toute autre demande est
+  refusée par Claude Code et apparaît comme avertissement (exemple réel : `python -m py_compile` refusé).
+- **Écriture par GPT** : possible (`workspace-write`) mais désactivée par défaut et soumise à autorisation ; le
+  workflow standard ne l'utilise pas.
+
+## Coûts et quotas
+
+- Le coût affiché pour Claude est celui déclaré par Claude Code (`total_cost_usd`). Codex ne fournit que les jetons.
+- Le coût des images n'est estimé que si vous saisissez les tarifs : l'application n'invente aucun prix.
+- Les missions consomment le quota de vos abonnements ChatGPT et Claude.
+
+## Produit
+
+- Pas de mise à jour automatique de l'application.
+- Pas de signature ni de notarisation tant que les certificats ne sont pas fournis (voir `installers/README.md`).
+- Une seule fenêtre ; pas de synchronisation entre machines.
+- La publication distante (`git push`) existe mais reste désactivée par défaut et demande une autorisation.
+- Interface en français uniquement.

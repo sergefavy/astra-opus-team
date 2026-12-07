@@ -578,6 +578,8 @@ class Orchestrator:
         m = self.mission(mission_id)
         if m["state"] != "COMPLETED":
             raise ValueError("Seule une mission terminée peut être fusionnée.")
+        if m.get("merged_sha"):
+            raise ValueError(f"Mission déjà fusionnée ({m['merged_sha'][:8]}).")
         project = self.projects.get(m["project_id"])
         repo = self.projects.repo(project["id"])
         if repo.is_dirty():
@@ -601,6 +603,7 @@ class Orchestrator:
             sha = repo.merge(m["branch"], m["base_branch"])
         finally:
             self.locks.release(project["id"])
+        self.db.update("missions", "id", mission_id, {"merged_sha": sha, "updated_at": time.time()})
         self.db.audit("user", "git.merge", project["path"], {"mission": mission_id, "sha": sha})
         self._status(mission_id, f"Branche `{m['branch']}` fusionnée dans `{m['base_branch']}` ({sha[:8]}).")
         return {"sha": sha, "checks": checks}

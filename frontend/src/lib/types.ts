@@ -126,6 +126,7 @@ export interface Mission {
   review: any;
   final_report: any;
   error: string | null;
+  merged_sha: string | null;
   tasks: Task[];
   running: boolean;
   created_at: number;

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { call, confirmAsk } from "../lib/backend";
 import { act, loadMission } from "../lib/store";
 import type { Mission } from "../lib/types";
@@ -28,6 +29,7 @@ export function MissionCard({ m }: { m: Mission }) {
     }
     return i < idx ? "done" : i === idx ? "current" : "";
   };
+  const [merging, setMerging] = useState(false);
   const run = async (method: string, ok?: string) => {
     await act(() => call(method, { mission_id: m.id }), ok);
     loadMission(m.id);
@@ -49,7 +51,11 @@ export function MissionCard({ m }: { m: Mission }) {
         {(stopped) && <button className="btn sm primary" onClick={() => run("missions.resume")}>{m.state === "ESCALATED" ? "Un cycle de plus" : "Reprendre"}</button>}
         {stopped && <button className="btn sm" onClick={() => run("missions.relaunch", "Mission relancée.")}>Relancer</button>}
         {!["COMPLETED", "CANCELLED"].includes(m.state) && <button className="btn sm danger" onClick={async () => (await confirmAsk("Annuler la mission ? Le travail déjà fait reste sur la branche.")) && run("missions.cancel")}>Annuler</button>}
-        {m.state === "COMPLETED" && <button className="btn sm primary" onClick={() => run("missions.merge", "Branche fusionnée.")}>Fusionner dans {m.base_branch}</button>}
+        {m.state === "COMPLETED" && (m.merged_sha
+          ? <span className="chip ok" title={m.merged_sha}>Fusionnée dans {m.base_branch} · {m.merged_sha.slice(0, 8)}</span>
+          : <button className="btn sm primary" disabled={merging} onClick={async () => { setMerging(true); try { await run("missions.merge", "Branche fusionnée."); } finally { setMerging(false); } }}>
+              {merging ? "Tests puis fusion…" : `Fusionner dans ${m.base_branch}`}
+            </button>)}
       </div>
       <div className="pipeline">
         {STAGES.map(([s, label], i) => (

@@ -139,3 +139,20 @@ def test_cli_schema_keeps_property_names_and_required_keys(name):
             for v in node:
                 check(v)
     check(cli_schema(name))
+
+
+def test_database_migrates_old_missions_table(tmp_path):
+    import sqlite3
+    from astra_backend.database import Database
+    path = tmp_path / "old.sqlite"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE missions (id TEXT PRIMARY KEY, project_id TEXT, conversation_id TEXT, objective TEXT,"
+                " state TEXT, paused INTEGER DEFAULT 0, cycle INTEGER DEFAULT 0, max_cycles INTEGER DEFAULT 3,"
+                " branch TEXT, base_branch TEXT, plan TEXT, review TEXT, final_report TEXT, error TEXT,"
+                " created_at REAL, updated_at REAL)")
+    con.execute("INSERT INTO missions(id, state) VALUES ('msn_old', 'COMPLETED')")
+    con.commit(); con.close()
+    db = Database(path)
+    row = db._conn.execute("SELECT id, merged_sha FROM missions").fetchone()
+    assert row["id"] == "msn_old" and row["merged_sha"] is None
+    db.close()

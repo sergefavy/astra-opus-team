@@ -47,6 +47,10 @@ async def test_full_mission_with_one_correction_cycle(app, env, monkeypatch):
     app.approvals.decide(app.approvals.pending()[0]["id"], True)
     res = await asyncio.wait_for(merge, 20)
     assert res["sha"] and repo.current_branch() == "main" and (root / "hello.txt").exists()
+    # La mission garde la trace de la fusion et refuse une seconde fusion.
+    assert app.orch.mission(m["id"])["merged_sha"] == res["sha"]
+    with pytest.raises(ValueError, match="déjà fusionnée"):
+        await app.orch.merge_mission(m["id"])
 
 
 async def test_escalation_after_max_cycles_then_resume(app, env, monkeypatch):

@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS missions (
   id TEXT PRIMARY KEY, project_id TEXT, conversation_id TEXT, objective TEXT,
   state TEXT, paused INTEGER DEFAULT 0, cycle INTEGER DEFAULT 0, max_cycles INTEGER DEFAULT 3,
   branch TEXT, base_branch TEXT, plan TEXT, review TEXT, final_report TEXT, error TEXT,
-  created_at REAL, updated_at REAL
+  merged_sha TEXT, created_at REAL, updated_at REAL
 );
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY, mission_id TEXT, project_id TEXT, seq INTEGER, cycle INTEGER DEFAULT 0,
@@ -88,9 +88,19 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(_DDL)
+        self._migrate()
         self._conn.execute(
-            "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
         )
+
+    def _migrate(self) -> None:
+        """Colonnes ajoutées après la première version : ajoutées aux bases existantes, jamais supprimées."""
+        added = {"missions": {"merged_sha": "TEXT"}}
+        for table, cols in added.items():
+            have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+            for col, typ in cols.items():
+                if col not in have:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
 
     # -- bas niveau ---------------------------------------------------------
     @staticmethod

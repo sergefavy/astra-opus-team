@@ -51,7 +51,7 @@ export function ChatView() {
           </div>
         )}
       </div>
-      {conversationId && <Composer conversationId={conversationId} projectId={project?.id ?? null} busy={liveRuns.length > 0} />}
+      {conversationId && <Composer conversationId={conversationId} projectId={project?.id ?? null} busy={liveRuns.some((r) => r.purpose === "chat")} />}
     </main>
   );
 }
