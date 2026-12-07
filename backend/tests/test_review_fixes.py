@@ -22,6 +22,16 @@ def mission_state(app, mid):
 
 
 def pid_alive(pid: int) -> bool:
+    if os.name == "nt":  # os.kill(pid, 0) n'existe pas sous Windows
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel32.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -309,3 +319,25 @@ def test_default_claude_tools_have_no_escape_hatches():
     from astra_backend.orchestrator import DEFAULT_CLAUDE_TOOLS
     for risky in ("Bash(cat:*)", "Bash(git diff:*)", "Bash(git log:*)"):
         assert risky not in DEFAULT_CLAUDE_TOOLS
+
+
+# Annulation demandée avant que le processus soit lancé (démarrage lent, fréquent sous Windows) ---
+async def test_cancel_before_process_started_is_not_lost(app, env, monkeypatch):
+    import astra_backend.cli_adapters.base as base
+    monkeypatch.setenv("FAKE_SLOW", "60")
+    gate = asyncio.Event()
+    real_spawn = base.spawn
+
+    async def slow_spawn(*a, **kw):
+        await gate.wait()
+        return await real_spawn(*a, **kw)
+
+    monkeypatch.setattr(base, "spawn", slow_spawn)
+    conv = app.orch.create_conversation(None)
+    await app.orch.send_chat(conv["id"], "Bonjour", target="CLAUDE_CODE")
+    await wait_for(lambda: app.team._active)
+    run_id = next(iter(app.team._active))
+    assert await app.team.cancel(run_id) is True
+    gate.set()
+    await wait_for(lambda: not app.team._active, timeout=20)
+    assert app.db.get("runs", run_id)["status"] == "cancelled"

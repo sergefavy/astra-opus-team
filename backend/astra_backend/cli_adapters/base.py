@@ -181,6 +181,8 @@ class CliAdapter(ABC):
     def __init__(self, executable_override: str | None = None):
         self.executable_override = executable_override or None
         self._handles: dict[str, ProcessHandle] = {}
+        self._starting: set[str] = set()        # exécutions dont le processus n'est pas encore lancé
+        self._cancel_requested: set[str] = set()  # annulations arrivées avant le lancement
 
     # -- détection ----------------------------------------------------------
     def resolve_executable(self) -> str | None:
@@ -255,8 +257,16 @@ class CliAdapter(ABC):
         self.prepare(req, workdir)
         argv = self.build_argv(exe, req, workdir)
         state: dict[str, Any] = {"text_parts": [], "usage": {}, "session_id": req.resume_session}
-        handle = await spawn(argv, req.cwd, stdin_data=self.stdin_payload(req))
+        self._starting.add(run_id)
+        try:
+            handle = await spawn(argv, req.cwd, stdin_data=self.stdin_payload(req))
+        finally:
+            self._starting.discard(run_id)
         self._handles[run_id] = handle
+        if run_id in self._cancel_requested:
+            # « Arrêter » cliqué pendant le lancement : on n'oublie pas la demande.
+            self._cancel_requested.discard(run_id)
+            await handle.cancel()
         stderr_chunks: list[str] = []
         count = 0
 
@@ -319,6 +329,9 @@ class CliAdapter(ABC):
     async def cancel(self, run_id: str) -> bool:
         handle = self._handles.get(run_id)
         if not handle:
+            if run_id in self._starting:
+                self._cancel_requested.add(run_id)
+                return True
             return False
         await handle.cancel()
         return True
