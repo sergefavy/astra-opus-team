@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "astra://review",
+  "title": "REVIEW",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "summary", "issues", "correction_tasks"],
+  "properties": {
+    "verdict": {"enum": ["APPROVED", "CHANGES_REQUESTED"]},
+    "summary": {"type": "string"},
+    "issues": {"type": "array", "items": {"type": "string"}},
+    "correction_tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "objective", "context", "requirements", "acceptance_criteria", "priority"],
+        "properties": {
+          "title": {"type": "string"},
+          "objective": {"type": "string"},
+          "context": {"type": "string"},
+          "requirements": {"type": "array", "items": {"type": "string"}},
+          "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
+          "priority": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]}
+        }
+      }
+    }
+  }
+}

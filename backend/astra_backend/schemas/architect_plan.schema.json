@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "astra://architect_plan",
+  "title": "ARCHITECT_PLAN",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "analysis", "architecture", "decisions", "risks", "tasks"],
+  "properties": {
+    "summary": {"type": "string"},
+    "analysis": {"type": "string"},
+    "architecture": {"type": "string"},
+    "decisions": {"type": "array", "items": {"type": "string"}},
+    "risks": {"type": "array", "items": {"type": "string"}},
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "objective", "context", "requirements", "acceptance_criteria", "priority"],
+        "properties": {
+          "title": {"type": "string"},
+          "objective": {"type": "string"},
+          "context": {"type": "string"},
+          "requirements": {"type": "array", "items": {"type": "string"}},
+          "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
+          "priority": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]}
+        }
+      }
+    }
+  }
+}

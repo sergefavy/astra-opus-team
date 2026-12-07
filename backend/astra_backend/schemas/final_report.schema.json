@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "astra://final_report",
+  "title": "FINAL_REPORT",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "summary", "deliverables", "tests", "known_issues", "next_steps", "markdown"],
+  "properties": {
+    "title": {"type": "string"},
+    "summary": {"type": "string"},
+    "deliverables": {"type": "array", "items": {"type": "string"}},
+    "tests": {"type": "array", "items": {"type": "string"}},
+    "known_issues": {"type": "array", "items": {"type": "string"}},
+    "next_steps": {"type": "array", "items": {"type": "string"}},
+    "markdown": {"type": "string"}
+  }
+}

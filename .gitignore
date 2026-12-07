@@ -1,0 +1,22 @@
+# Dépendances et environnements
+node_modules/
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Builds
+frontend/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/astra-backend-*
+backend/build/
+backend/dist/
+*.spec.bak
+
+# Système
+.DS_Store
+Thumbs.db
+
+# Secrets locaux (jamais commités)
+.env
+.env.*

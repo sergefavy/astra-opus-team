@@ -1,0 +1,19 @@
+[project]
+name = "astra-backend"
+version = "0.1.0"
+description = "Backend d'orchestration multi-agents d'ASTRA-OPUS TEAM"
+requires-python = ">=3.11"
+dependencies = [
+  "jsonschema>=4.23",
+  "keyring>=25",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "websockets>=13", "pyinstaller>=6.10"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["integration: tests avec les vraies CLI connectées (lancés à la demande)"]
+addopts = "-m 'not integration'"

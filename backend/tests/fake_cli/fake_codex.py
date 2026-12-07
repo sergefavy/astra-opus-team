@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Codex CLI simulé pour les tests automatisés (jamais utilisé en production).
+
+Reproduit le format JSONL réel de `codex exec --json` (voir fixtures/codex_exec_real.jsonl).
+Variables : FAKE_STATE_DIR (compteurs), FAKE_REVIEW_VERDICTS (ex. "CHANGES_REQUESTED,APPROVED"),
+FAKE_LOGGED_OUT=1, FAKE_OLD=1 (sans --output-schema), FAKE_SLOW=secondes, FAKE_FAIL=1.
+"""
+import json
+import os
+import sys
+import time
+import uuid
+
+args = sys.argv[1:]
+
+
+def emit(obj):
+    print(json.dumps(obj), flush=True)
+
+
+def counter(name):
+    d = os.environ.get("FAKE_STATE_DIR", ".")
+    path = os.path.join(d, f"codex-{name}.count")
+    n = int(open(path).read()) if os.path.exists(path) else 0
+    open(path, "w").write(str(n + 1))
+    return n
+
+
+if args[:1] == ["--version"]:
+    print("codex-cli 0.174.0-fake")
+    sys.exit(0)
+if args[:2] == ["login", "status"]:
+    if os.environ.get("FAKE_LOGGED_OUT"):
+        print("Not logged in", file=sys.stderr)
+        sys.exit(1)
+    print("Logged in using ChatGPT", file=sys.stderr)
+    sys.exit(0)
+if args[:1] in (["login"], ["logout"]):
+    print("Simulated " + args[0])
+    sys.exit(0)
+if args[:2] == ["debug", "models"]:
+    print(json.dumps({"models": [{"slug": "fake-model", "visibility": "list"}, {"slug": "hidden", "visibility": "hide"}]}))
+    sys.exit(0)
+if args[:2] == ["exec", "--help"]:
+    print("Commands:\n  resume\nOptions:\n  --json\n" + ("" if os.environ.get("FAKE_OLD") else "  --output-schema <FILE>\n"))
+    sys.exit(0)
+if not args or args[0] != "exec":
+    sys.exit(2)
+
+prompt = sys.stdin.read()
+open(os.path.join(os.environ.get("FAKE_STATE_DIR", "."), "codex-last-argv.json"), "w").write(json.dumps(args))
+thread = args[args.index("resume") + 1] if "resume" in args else str(uuid.uuid4())
+emit({"type": "thread.started", "thread_id": thread})
+emit({"type": "item.completed", "item": {"id": "item_0", "type": "error", "message": "avertissement non bloquant simulé"}})
+emit({"type": "turn.started"})
+
+slow = float(os.environ.get("FAKE_SLOW", "0") or 0)
+if slow:
+    time.sleep(slow)
+if os.environ.get("FAKE_FAIL"):
+    emit({"type": "turn.failed", "error": {"message": "échec simulé"}})
+    sys.exit(1)
+
+schema = {}
+if "--output-schema" in args:
+    schema = json.load(open(args[args.index("--output-schema") + 1]))
+props = schema.get("properties", {})
+
+emit({"type": "item.completed", "item": {"id": "item_1", "type": "reasoning", "text": "Analyse simulée"}})
+emit({"type": "item.completed", "item": {"id": "item_2", "type": "command_execution", "command": "ls", "aggregated_output": "README.md\n", "exit_code": 0, "status": "completed"}})
+
+if "tasks" in props:
+    out = {"summary": "Plan simulé : un module hello.", "analysis": "Besoin simple.", "architecture": "Un fichier hello.txt.",
+           "decisions": ["Utiliser un fichier texte"], "risks": [],
+           "tasks": [{"title": "Créer hello", "objective": "Créer hello.txt", "context": "", "requirements": ["Texte UTF-8"],
+                      "acceptance_criteria": ["hello.txt existe"], "priority": "HIGH"}]}
+elif "verdict" in props:
+    verdicts = (os.environ.get("FAKE_REVIEW_VERDICTS") or "APPROVED").split(",")
+    v = verdicts[min(counter("review"), len(verdicts) - 1)]
+    out = {"verdict": v, "summary": f"Revue simulée : {v}", "issues": [] if v == "APPROVED" else ["Ajouter une ligne"],
+           "correction_tasks": [] if v == "APPROVED" else [{"title": "Corriger hello", "objective": "Ajouter une ligne à hello.txt",
+                                                             "context": "", "requirements": [], "acceptance_criteria": ["2 lignes"], "priority": "MEDIUM"}]}
+else:
+    out = None
+
+text = json.dumps(out) if out is not None else f"Réponse simulée de GPT à : {prompt.strip().splitlines()[-1][:80]}"
+emit({"type": "item.completed", "item": {"id": "item_3", "type": "agent_message", "text": text}})
+emit({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 20, "reasoning_output_tokens": 5}})

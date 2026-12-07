@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "astra://development_request",
+  "title": "DEVELOPMENT_REQUEST",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "from", "to", "type", "priority", "project", "objective", "context", "requirements", "acceptance_criteria"],
+  "properties": {
+    "task_id": {"type": "string", "pattern": "^TASK-[0-9]{3,}$"},
+    "from": {"enum": ["GPT_CODEX", "CLAUDE_CODE", "GPT_IMAGE", "USER", "ORCHESTRATOR"]},
+    "to": {"enum": ["GPT_CODEX", "CLAUDE_CODE", "GPT_IMAGE"]},
+    "type": {"enum": ["DEVELOPMENT_REQUEST", "CORRECTION_REQUEST", "IMAGE_REQUEST", "REPORT_REQUEST"]},
+    "priority": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]},
+    "project": {"type": "string", "minLength": 1},
+    "objective": {"type": "string", "minLength": 1},
+    "context": {"type": "string"},
+    "requirements": {"type": "array", "items": {"type": "string"}},
+    "acceptance_criteria": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "delegation": {"type": ["string", "null"]}
+  }
+}

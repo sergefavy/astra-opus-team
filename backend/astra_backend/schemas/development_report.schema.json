@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "astra://development_report",
+  "title": "DEVELOPMENT_REPORT",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "agent", "status", "files_created", "files_modified", "tests_executed", "tests_passed", "tests_failed", "problems", "design_issues", "report"],
+  "properties": {
+    "task_id": {"type": "string"},
+    "agent": {"const": "CLAUDE_CODE"},
+    "status": {"enum": ["COMPLETED", "PARTIAL", "BLOCKED", "FAILED"]},
+    "files_created": {"type": "array", "items": {"type": "string"}},
+    "files_modified": {"type": "array", "items": {"type": "string"}},
+    "tests_executed": {"type": "array", "items": {"type": "string"}},
+    "tests_passed": {"type": "array", "items": {"type": "string"}},
+    "tests_failed": {"type": "array", "items": {"type": "string"}},
+    "problems": {"type": "array", "items": {"type": "string"}},
+    "design_issues": {"type": "array", "items": {"type": "string"}},
+    "report": {"type": "string"}
+  }
+}
