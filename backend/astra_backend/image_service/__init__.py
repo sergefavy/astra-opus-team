@@ -155,7 +155,7 @@ class GPTImageAdapter:
         dest = dest_dir / f"{uuid.uuid4().hex[:8]}-{src.name}"
         dest.write_bytes(src.read_bytes())
         row = {"id": new_id("img_"), "project_id": project["id"], "task_id": None, "parent_id": None, "prompt": f"Référence importée : {src.name}",
-               "model": "import", "size": "", "quality": "", "path": str(dest.relative_to(project["path"])), "usage": {}, "cost_usd": 0, "created_at": time.time()}
+               "model": "import", "size": "", "quality": "", "path": dest.relative_to(project["path"]).as_posix(), "usage": {}, "cost_usd": 0, "created_at": time.time()}
         self.db.insert("images", row)
         return row
 
@@ -174,7 +174,7 @@ class GPTImageAdapter:
         usage = data.get("usage") or {}
         row = {"id": image_id, "project_id": project["id"], "task_id": task_id, "parent_id": parent_id, "prompt": prompt,
                "model": model, "size": data.get("size") or size, "quality": data.get("quality") or quality,
-               "path": str(dest.relative_to(project["path"])), "usage": usage,
+               "path": dest.relative_to(project["path"]).as_posix(), "usage": usage,
                "cost_usd": self.estimate_cost(model, usage), "created_at": time.time()}
         self.db.insert("images", row)
         self.db.audit("GPT_IMAGE", "image.create", row["path"], {"model": model, "usage": usage})

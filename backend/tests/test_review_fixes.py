@@ -205,8 +205,9 @@ def test_allowed_roots_cannot_unlock_system_zones(tmp_path):
     for roots in (["/"], ["~"], ["/etc"]):
         with pytest.raises(SecurityError):
             validate_project_dir("/etc/ssh", roots, must_exist=False)
-    with pytest.raises(SecurityError):
-        validate_project_dir(str(Path.home() / "Library" / "LaunchAgents"), ["~"], must_exist=False)
+    if sys.platform == "darwin":  # ~/Library n'est une zone système que sur macOS
+        with pytest.raises(SecurityError):
+            validate_project_dir(str(Path.home() / "Library" / "LaunchAgents"), ["~"], must_exist=False)
     # Une racine précise reste utilisable (dossiers temporaires des tests, /private/var sur macOS).
     assert validate_project_dir(str(tmp_path), [str(tmp_path)])
 

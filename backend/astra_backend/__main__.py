@@ -54,8 +54,9 @@ async def serve_stdio() -> None:
     async def send(obj: dict[str, Any]) -> None:
         line = _encode(obj) + "\n"
         async with out_lock:
-            sys.stdout.write(line)
-            sys.stdout.flush()
+            # Toujours de l'UTF-8 : sous Windows, sys.stdout suit la page de code de la console (cp1252).
+            sys.stdout.buffer.write(line.encode("utf-8"))
+            sys.stdout.buffer.flush()
 
     def on_event(name: str, data: dict[str, Any]) -> None:
         loop.create_task(send({"event": name, "data": data}))

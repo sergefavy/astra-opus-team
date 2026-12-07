@@ -93,10 +93,10 @@ def test_context_file_keeps_user_text(env):
     project = {"name": "Demo", "description": "But"}
     write_context_file(root, project)
     p = root / CONTEXT_FILE
-    p.write_text(p.read_text().replace("À compléter (langages", "C99 obligatoire (langages"))
+    p.write_text(p.read_text(encoding="utf-8").replace("À compléter (langages", "C99 obligatoire (langages"), encoding="utf-8")
     write_context_file(root, project, "- décision A")
     write_context_file(root, project, "- décision B")
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8")
     assert "C99 obligatoire" in text and "décision B" in text and "décision A" not in text
     assert text.count("ASTRA:AUTO:START") == 1
 
