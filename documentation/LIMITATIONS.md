@@ -39,6 +39,8 @@ Liste honnête de ce qui n'est pas fait ou pas vérifié dans la version 0.1.0.
 
 ## Produit
 
+- Démarrage d'environ 3 s : le backend est un exécutable PyInstaller « un fichier » qui se décompresse à chaque
+  lancement. Un empaquetage en dossier (`--onedir`) le réduirait ; non fait dans cette version.
 - Pas de mise à jour automatique de l'application.
 - Pas de signature ni de notarisation tant que les certificats ne sont pas fournis (voir `installers/README.md`).
 - Une seule fenêtre ; pas de synchronisation entre machines.
