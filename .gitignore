@@ -21,3 +21,4 @@ Thumbs.db
 .env
 .env.*
 backend/astra-backend.spec
+*.egg-info/

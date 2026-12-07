@@ -66,6 +66,26 @@ if "--output-schema" in args:
     schema = json.load(open(args[args.index("--output-schema") + 1]))
 props = schema.get("properties", {})
 
+
+def strict_errors(node):
+    """Règle du mode strict de l'API : chaque clé requise doit être une propriété."""
+    errs = []
+    if isinstance(node, dict):
+        if "required" in node:
+            extra = set(node["required"]) - set(node.get("properties", {}))
+            errs += [f"Extra required key '{k}' supplied." for k in extra]
+        for k, v in node.items():
+            errs += strict_errors(list(v.values()) if k == "properties" else v)
+    elif isinstance(node, list):
+        for v in node:
+            errs += strict_errors(v)
+    return errs
+
+
+if strict_errors(schema):
+    emit({"type": "turn.failed", "error": {"message": "Invalid schema for response_format: " + " ".join(strict_errors(schema))}})
+    sys.exit(1)
+
 emit({"type": "item.completed", "item": {"id": "item_1", "type": "reasoning", "text": "Analyse simulée"}})
 emit({"type": "item.completed", "item": {"id": "item_2", "type": "command_execution", "command": "ls", "aggregated_output": "README.md\n", "exit_code": 0, "status": "completed"}})
 

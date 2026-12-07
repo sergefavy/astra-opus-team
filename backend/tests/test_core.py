@@ -120,3 +120,22 @@ async def test_project_creation_and_backup(app, env):
         app.projects.create("Mon Projet", str(env["workspace"]))  # dossier non vide
     backup = app.db.backup(env["tmp"] / "bk")
     assert backup.exists() and backup.stat().st_size > 0
+
+
+@pytest.mark.parametrize("name", ["development_request", "development_report", "architect_plan", "review", "final_report"])
+def test_cli_schema_keeps_property_names_and_required_keys(name):
+    """Mode strict OpenAI : chaque clé de `required` doit exister dans `properties` (bug réel : `title`)."""
+    def check(node):
+        if isinstance(node, dict):
+            if "required" in node:
+                assert set(node["required"]) <= set(node.get("properties", {})), node["required"]
+            for k, v in node.items():
+                if k == "properties":
+                    for sub in v.values():
+                        check(sub)
+                else:
+                    check(v)
+        elif isinstance(node, list):
+            for v in node:
+                check(v)
+    check(cli_schema(name))

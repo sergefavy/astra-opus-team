@@ -140,7 +140,7 @@ a { color: var(--accent); }
 }
 .input:focus, .textarea:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .textarea { resize: vertical; min-height: 80px; }
-.field { display: grid; gap: 5px; margin-bottom: 14px; }
+.field { display: grid; gap: 5px; margin-bottom: 14px; align-content: start; }
 .field > label { font-size: 12.5px; font-weight: 500; color: var(--text-2); }
 .hint { font-size: 12px; color: var(--text-3); }
 .row { display: flex; gap: 8px; align-items: center; }
@@ -217,7 +217,9 @@ a { color: var(--accent); }
 .live { border-left: 2px solid var(--border-strong); padding-left: 12px; }
 .steps { display: grid; gap: 3px; margin-top: 8px; }
 .step { display: flex; gap: 8px; font-size: 12px; color: var(--text-2); align-items: baseline; min-width: 0; }
-.step .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.step > span { flex: none; }
+.step > .mono { flex: 1 1 auto; }
 .step-kind { color: var(--text-3); width: 68px; flex: none; }
 .reasoning { font-size: 12.5px; color: var(--text-3); font-style: italic; white-space: pre-wrap; max-height: 120px; overflow-y: auto; }
 .cursor::after { content: "▍"; animation: pulse 1s infinite; color: var(--text-3); }
@@ -229,6 +231,7 @@ a { color: var(--accent); }
 }
 .composer textarea { width: 100%; border: 0; outline: none; resize: none; background: transparent; min-height: 44px; max-height: 260px; padding: 4px 2px; }
 .composer-bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.composer-bar > .btn:last-child { margin-left: auto; }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; padding: 2px; background: var(--bg-sunk); }
 .seg button { border: 0; background: transparent; padding: 3px 10px; border-radius: 7px; cursor: pointer; font-size: 12.5px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; }
 .seg button.on { background: var(--bg-elev); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }

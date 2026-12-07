@@ -35,9 +35,20 @@ def load_schema(name: str) -> dict[str, Any]:
 
 def cli_schema(name: str) -> dict[str, Any]:
     """Schéma remis aux CLI : sans les mots-clés que le mode strict refuse."""
+    dropped = ("$schema", "$id", "title", "pattern", "minItems", "minLength")
+
     def clean(node: Any) -> Any:
         if isinstance(node, dict):
-            return {k: clean(v) for k, v in node.items() if k not in ("$schema", "$id", "title", "pattern", "minItems", "minLength")}
+            out = {}
+            for k, v in node.items():
+                if k in dropped:
+                    continue
+                if k == "properties":
+                    # Les clés de `properties` sont des noms de champs (dont « title ») : on les garde toutes.
+                    out[k] = {name: clean(sub) for name, sub in v.items()}
+                else:
+                    out[k] = clean(v)
+            return out
         if isinstance(node, list):
             return [clean(v) for v in node]
         return node
