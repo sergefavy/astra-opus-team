@@ -2,8 +2,10 @@
 
 ## 1. Premier lancement
 
-ASTRA vit dans la **barre de menus** (en haut de l'écran), pas dans le Dock. Cliquez sur son icône pour afficher ou
-masquer la fenêtre, qui flotte au-dessus des autres applications et vous suit d'un bureau à l'autre. Le menu de
+ASTRA vit dans la **barre de menus** (en haut de l'écran), pas dans le Dock. Ouvrez-la depuis n'importe quelle
+application avec le raccourci **⌃⌥A** (Contrôle + Option + A ; Ctrl + Alt + A sous Windows) : un appui l'affiche au
+premier plan, un second appui la masque. Si une autre application utilise déjà ce raccourci, ASTRA reste accessible
+par son icône. Cliquez sur l'icône pour afficher ou masquer la fenêtre, qui flotte au-dessus des autres applications et vous suit d'un bureau à l'autre. Le menu de
 l'icône (clic droit) propose : Afficher/Masquer, Garder au premier plan, Ouvrir ChatGPT, Quitter. Fermer la fenêtre
 la masque seulement ; **Quitter** arrête l'application et ses agents.
 

@@ -19,7 +19,8 @@ Vous ──► GPT analyse ──► tâches (DEVELOPMENT_REQUEST) ──► Cla
 
 ## Fonctionnalités
 
-- Application de barre de menus : fenêtre flottante au-dessus des autres, sans icône dans le Dock.
+- Application de barre de menus : fenêtre flottante au-dessus des autres, sans icône dans le Dock, ouverte de
+  n'importe où avec le raccourci global **⌃⌥A** (Ctrl + Alt + A sous Windows).
 - Conversation avec GPT, Claude ou toute l'équipe, en streaming, avec reprise des sessions des CLI.
 - Quota de Codex ou de Claude Code épuisé : carte « Continuer dans ChatGPT » qui copie le contexte et ouvre
   chatgpt.com (votre connexion) dans une fenêtre flottante ; état du quota Codex sur la page Équipe.

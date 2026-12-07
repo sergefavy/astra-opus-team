@@ -14,6 +14,7 @@ use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::{oneshot, Mutex};
@@ -196,6 +197,14 @@ async fn handle_line(app: &AppHandle, state: &Shared, bytes: &[u8]) {
 const MARGIN: f64 = 8.0;
 
 /// Place la fenêtre sous l'icône de la barre de menus (macOS) ou au-dessus de la zone de notification (Windows).
+/// Raccourci global d'ouverture, comme une palette : ⌃⌥A (Contrôle + Option + A ; Ctrl + Alt + A sous Windows).
+/// Un appui affiche Astra au premier plan ; un second appui, Astra active, la masque.
+const OPEN_SHORTCUT_LABEL: &str = "Ctrl+Alt+A";
+
+fn open_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA)
+}
+
 /// « Toujours au premier plan » (menu de l'icône) : vaut pour Astra et pour la fenêtre ChatGPT.
 static PINNED: AtomicBool = AtomicBool::new(true);
 
@@ -292,7 +301,7 @@ async fn open_chatgpt(window: Window, app: AppHandle) -> Result<(), String> {
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let handle = app.handle();
-    let toggle = MenuItem::with_id(handle, "toggle", "Afficher / masquer Astra", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(handle, "toggle", "Afficher / masquer Astra", true, Some(OPEN_SHORTCUT_LABEL))?;
     let pin = CheckMenuItem::with_id(handle, "pin", "Toujours au premier plan", true, true, None::<&str>)?;
     let chatgpt = MenuItem::with_id(handle, "chatgpt", "Ouvrir ChatGPT", true, None::<&str>)?;
     let quit = MenuItem::with_id(handle, "quit", "Quitter ASTRA-OPUS TEAM", true, None::<&str>)?;
@@ -339,6 +348,15 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() == ShortcutState::Pressed && *shortcut == open_shortcut() {
+                        toggle_main(app, None);
+                    }
+                })
+                .build(),
+        )
         .manage(backend.clone())
         .invoke_handler(tauri::generate_handler![rpc, backend_state, restart_backend, open_chatgpt])
         .on_window_event(|window, event| {
@@ -355,6 +373,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             build_tray(app)?;
+            // Raccourci pris par une autre application : Astra reste accessible par l'icône.
+            if let Err(err) = app.global_shortcut().register(open_shortcut()) {
+                eprintln!("[astra] raccourci {OPEN_SHORTCUT_LABEL} indisponible : {err}");
+            }
             if let Some(win) = app.get_webview_window("main") {
                 place_top_right(&win);
                 show(&win);
