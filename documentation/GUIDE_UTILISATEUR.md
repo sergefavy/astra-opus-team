@@ -2,12 +2,17 @@
 
 ## 1. Premier lancement
 
-ASTRA vit dans la **barre de menus** (en haut de l'écran), pas dans le Dock. Ouvrez-la depuis n'importe quelle
-application avec le raccourci **⌃⌥A** (Contrôle + Option + A ; Ctrl + Alt + A sous Windows) : un appui l'affiche au
-premier plan, un second appui la masque. Si une autre application utilise déjà ce raccourci, ASTRA reste accessible
-par son icône. Cliquez sur l'icône pour afficher ou masquer la fenêtre, qui flotte au-dessus des autres applications et vous suit d'un bureau à l'autre. Le menu de
-l'icône (clic droit) propose : Afficher/Masquer, Garder au premier plan, Ouvrir ChatGPT, Quitter. Fermer la fenêtre
-la masque seulement ; **Quitter** arrête l'application et ses agents.
+ASTRA fonctionne comme une palette : pas d'icône dans le Dock, pas de barre de titre ni de
+bouton de fermeture. On la pilote au clavier :
+
+- **⌃⌥A** (Contrôle + Option + A ; Ctrl + Alt + A sous Windows), depuis n'importe quelle application : l'affiche au
+  premier plan ; un second appui la masque ;
+- **Échap** ou **⌘W** : la masque (Échap ferme d'abord une boîte de dialogue ouverte).
+
+La fenêtre flotte au-dessus des autres et vous suit d'un bureau à l'autre ; déplacez-la en la glissant par sa barre du
+haut. L'icône de la barre de menus sert de secours : clic pour afficher/masquer, clic droit pour le menu (Garder au
+premier plan, Ouvrir ChatGPT, et tout en bas **Quitter**, qui arrête l'application et ses agents). Si une autre
+application utilise déjà ⌃⌥A, seul ce clic ouvre ASTRA.
 
 1. Ouvrez **Équipe d'agents** : GPT (Codex) et Claude (Claude Code) doivent être « Connecté ».
    Sinon, cliquez sur **Se connecter** (navigateur, connexion officielle) — voir [CONNEXION.md](CONNEXION.md).

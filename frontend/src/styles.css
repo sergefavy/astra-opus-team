@@ -67,6 +67,10 @@ a { color: var(--accent); }
 .app { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
 .app.with-panel { grid-template-columns: 260px 1fr 360px; }
 .drag { -webkit-app-region: drag; app-region: drag; }
+/* Palette sans barre de titre (app de bureau) : coins arrondis, fond transparent autour. */
+html.palette, html.palette body { background: transparent; }
+html.palette #root { border-radius: 12px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); box-sizing: border-box; }
+html.palette .sidebar-top { padding-top: 14px; }
 .no-drag { -webkit-app-region: no-drag; app-region: no-drag; }
 
 .sidebar {
