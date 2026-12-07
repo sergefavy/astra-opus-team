@@ -7,7 +7,7 @@ Liste honnête de ce qui n'est pas fait ou pas vérifié dans la version 0.1.0.
 | Élément | État |
 |---|---|
 | macOS Apple Silicon : backend, interface, mission réelle Codex → Claude → Codex, fusion protégée | Vérifié sur machine réelle (Codex CLI 0.174, Claude Code 2.1) |
-| Installateur macOS arm64 (`.dmg`) | Construit et lancé localement |
+| Installateur macOS arm64 (`.dmg`) | Construit, installé depuis le DMG et lancé localement (signature ad hoc seulement) |
 | macOS Intel | Construit seulement par la CI (`macos-15-intel`), jamais lancé |
 | Windows (`.msi`, `-setup.exe`) | Construit seulement par la CI ; **aucun test manuel** sur Windows |
 | GPT Image | Testé contre un faux serveur local reproduisant l'API ; **jamais appelé sur la vraie API** (aucune clé fournie) |
@@ -26,6 +26,8 @@ Liste honnête de ce qui n'est pas fait ou pas vérifié dans la version 0.1.0.
   comme script `.cmd`, les guillemets d'un long argument peuvent être mal transmis par `cmd.exe`. Non testé.
 - **Commandes de Claude** : seules les commandes listées pour le projet sont autorisées ; toute autre demande est
   refusée par Claude Code et apparaît comme avertissement (exemple réel : `python -m py_compile` refusé).
+- **Lectures de Claude hors du projet** : l'outil `Read` est accordé sans restriction de chemin ; ce sont les règles de
+  Claude Code qui encadrent la lecture en dehors du dossier de travail. Non vérifié par un test automatique.
 - **Écriture par GPT** : possible (`workspace-write`) mais désactivée par défaut et soumise à autorisation ; le
   workflow standard ne l'utilise pas.
 

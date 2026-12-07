@@ -137,8 +137,7 @@ class GPTImageAdapter:
         root = Path(project["path"])
         files = []
         for p in image_paths:
-            path = Path(p)
-            path = path if path.is_absolute() else ensure_inside(root, p)
+            path = ensure_inside(root, p)  # seules les images du projet partent vers l'API
             if not path.is_file():
                 raise ImageServiceError(f"Image introuvable : {p}")
             files.append(path)

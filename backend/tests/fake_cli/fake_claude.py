@@ -38,6 +38,7 @@ if "-p" not in args:
 prompt = sys.stdin.read()
 state_dir = os.environ.get("FAKE_STATE_DIR", ".")
 open(os.path.join(state_dir, "claude-last-argv.json"), "w").write(json.dumps(args))
+open(os.path.join(state_dir, "claude.pid"), "w").write(str(os.getpid()))
 session = args[args.index("--resume") + 1] if "--resume" in args else str(uuid.uuid4())
 mode = args[args.index("--permission-mode") + 1]
 emit({"type": "system", "subtype": "init", "session_id": session, "model": "fake-claude", "cwd": os.getcwd(), "permissionMode": mode})

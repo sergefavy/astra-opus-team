@@ -69,7 +69,16 @@ export function ImageStudio() {
           </div>
           <textarea className="textarea" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Décrivez l'image : logo, maquette d'écran, illustration, schéma…" />
           <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn sm" onClick={async () => setRefs([...refs, ...(await pickImages())])}><Icon name="image" size={13} /> Images de référence</button>
+            <button className="btn sm" disabled={!pid} onClick={async () => {
+              // Les références sont d'abord copiées dans le projet : seules les images du projet partent vers l'API.
+              const picked = await pickImages();
+              const imported: string[] = [];
+              for (const source of picked) {
+                const row = await act(() => call<any>("images.import", { project_id: pid, source }));
+                if (row?.path) imported.push(row.path);
+              }
+              setRefs([...refs, ...imported]);
+            }}><Icon name="image" size={13} /> Images de référence</button>
             {refs.map((r) => <span key={r} className="chip">{r.split(/[\\/]/).pop()} <button className="btn ghost sm" style={{ height: 16, padding: 0 }} onClick={() => setRefs(refs.filter((x) => x !== r))}>×</button></span>)}
             <span className="spacer" />
             <button className="btn primary" disabled={!ready || !pid || !prompt.trim() || busy} onClick={generate}>{busy ? "Génération…" : refs.length ? "Modifier" : "Générer"}</button>

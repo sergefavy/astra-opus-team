@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..database import Database, new_id
+from ..security import ensure_inside
 
 GLOBAL_SCOPE = "__global__"
 CATEGORIES = ("objective", "architecture", "decision", "task", "agent_history", "important_file", "report", "issue", "state", "preference", "note")
@@ -92,7 +93,7 @@ Vous pouvez modifier librement tout ce qui est hors du bloc automatique.
 
 
 def write_context_file(root: Path, project: dict[str, Any], auto_section: str | None = None) -> Path:
-    path = root / CONTEXT_FILE
+    path = ensure_inside(root, CONTEXT_FILE)  # un lien symbolique ne doit pas faire écrire hors du projet
     text = path.read_text(encoding="utf-8") if path.exists() else context_template(project)
     if auto_section is not None:
         block = f"{_AUTO_START}\n## Décisions et état (mis à jour par l'orchestrateur)\n\n{auto_section.strip()}\n{_AUTO_END}"

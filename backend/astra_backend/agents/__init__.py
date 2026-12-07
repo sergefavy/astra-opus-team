@@ -41,7 +41,9 @@ class AgentTeam:
         self.db, self.bus = db, bus
         self._status_cache: dict[str, AgentStatus] = {}
         self._active: dict[str, dict[str, Any]] = {}
+        self._adapters_by_run: dict[str, CliAdapter] = {}  # l'adaptateur qui détient le processus, même après reconfiguration
         self._logins: dict[str, Any] = {}
+        self.closing = False
 
     # -- adaptateurs (reconstruits à chaque appel : les paramètres peuvent changer)
     def adapter(self, agent: str) -> CliAdapter:
@@ -135,6 +137,8 @@ class AgentTeam:
 
     # -- exécution ----------------------------------------------------------
     async def run(self, agent: str, req: RunRequest, ctx: RunContext) -> tuple[str, RunResult]:
+        if self.closing:
+            raise RuntimeError("Application en cours de fermeture : aucun agent n'est lancé.")
         adapter = self.adapter(agent)
         req.model = req.model or self.model_for(agent)
         req.effort = req.effort or self.effort_for(agent)
@@ -150,6 +154,7 @@ class AgentTeam:
         info = {"run_id": run_id, "agent": agent, "purpose": ctx.purpose, "conversation_id": ctx.conversation_id,
                 "project_id": ctx.project_id, "mission_id": ctx.mission_id, "task_id": ctx.task_id, "started_at": time.time()}
         self._active[run_id] = info
+        self._adapters_by_run[run_id] = adapter
         self.bus.emit("run.started", info)
         self.db.audit(agent, "run.start", ctx.project_id or "", {"run_id": run_id, "purpose": ctx.purpose, "mode": req.mode})
 
@@ -164,6 +169,7 @@ class AgentTeam:
             result = RunResult(ok=False, exit_code=None, session_id=None, text="", structured=None, usage={}, error=str(exc))
         finally:
             self._active.pop(run_id, None)
+            self._adapters_by_run.pop(run_id, None)
             shutil.rmtree(workdir, ignore_errors=True)
         status = "cancelled" if result.cancelled else ("completed" if result.ok else "failed")
         self.db.update("runs", "id", run_id, {"status": status, "session_id": result.session_id, "usage": result.usage,
@@ -179,7 +185,8 @@ class AgentTeam:
         info = self._active.get(run_id)
         if not info:
             return False
-        return await self.adapter(info["agent"]).cancel(run_id)
+        adapter = self._adapters_by_run.get(run_id) or self.adapter(info["agent"])
+        return await adapter.cancel(run_id)
 
     async def cancel_where(self, **match: Any) -> int:
         n = 0

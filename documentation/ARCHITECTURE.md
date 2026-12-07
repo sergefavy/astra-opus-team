@@ -20,7 +20,13 @@
 ```
 
 L'interface n'appelle jamais une CLI. En développement, le backend peut aussi servir le même protocole sur un
-WebSocket lié à `127.0.0.1` et protégé par jeton (`--ws`), pour travailler sur l'interface dans un navigateur.
+WebSocket lié à `127.0.0.1` (`--ws`), pour travailler sur l'interface dans un navigateur. Il n'accepte que l'origine
+du serveur Vite (`http://127.0.0.1:1420`, `http://localhost:1420`) et un jeton comparé à temps constant : une page web
+ouverte dans le navigateur ne peut pas s'y connecter.
+
+Fermeture : la coque envoie `app.shutdown` (ou le système envoie SIGTERM, ou stdin se ferme) ; le backend refuse tout
+nouvel agent, tue les groupes de processus des agents en cours, laisse les missions s'arrêter puis ferme la base. La coque
+ne force l'arrêt qu'après 8 s sans réponse.
 
 ## Adaptateurs CLI
 
@@ -77,10 +83,23 @@ où elles étaient (les tâches déjà faites ne sont pas refaites).
 
 - Verrou par projet : une mission, une discussion en mode développement ou une opération Git d'écriture à la fois.
   GPT en lecture seule n'en a pas besoin.
-- Dossiers refusés : racine, dossier personnel lui-même, dossiers système ; racines autorisées configurables.
-- Chemins de fichiers lus par l'interface confinés au projet (`ensure_inside`).
+- Une mission (re)prise revient toujours sur sa branche `astra/mission-…` (refus si le dépôt a des modifications non
+  enregistrées) : aucun checkpoint ne peut atterrir sur `main` sans passer par la fusion autorisée. Une mission lancée
+  depuis la branche d'une autre en reprend le travail et vise la même branche de base.
+- Arguments Git : toute référence commençant par `-` est refusée ; `push` envoie `refs/heads/X:refs/heads/X`
+  (ni forçage `+`, ni suppression `:X`).
+- Outils de Claude en développement : lecture/édition, `git status`, `ls` et les commandes listées pour le projet.
+  Pas de `cat`, `git diff` ni `git log` par Bash (ils peuvent lire ou écrire hors du projet).
+- Commande de test : exécutée dans son propre groupe de processus, tué entièrement en cas de délai dépassé ou d'annulation.
+- Dossiers refusés : racine, dossier personnel lui-même, dossiers système (comparaison insensible à la casse sur macOS
+  et Windows). Une racine autorisée ne lève une zone système que si elle est située strictement dedans : `/`, `~` ou
+  `/etc` ne lèvent rien.
+- Chemins lus ou écrits par l'orchestrateur confinés au projet (`ensure_inside`, liens symboliques résolus) :
+  fichiers affichés, images de référence envoyées à l'API (d'abord copiées dans le projet), rapport, `ASTRA_OPUS.md`.
 - Actions sensibles soumises à autorisation : `git.merge_protected`, `git.push`, `project.remove`,
-  `agent.codex_write`, `image.over_budget`. Toutes les décisions vont au journal d'audit.
+  `agent.codex_write`, `image.over_budget`, `settings.security` (exécutables des CLI, branches protégées, publication,
+  racines autorisées, adresse, tarifs et budget de l'API d'images). L'adresse de l'API d'images doit être en https.
+  Toutes les décisions vont au journal d'audit ; une demande abandonnée ou expirée est enregistrée comme telle.
 - Secrets de l'application (clé GPT Image) dans le trousseau du système ; jamais de lecture des jetons des CLI.
 - Variables d'environnement internes retirées avant de lancer une CLI.
 - Sauvegarde SQLite à chaque démarrage (10 dernières conservées) et à la demande.

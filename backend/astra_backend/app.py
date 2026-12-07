@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 from . import __version__
 from .agents import EFFORTS, ROLES, AgentTeam
@@ -30,6 +31,12 @@ SETTINGS_KEYS = {
     "git.default_branch", "git.protected_branches", "git.allow_push",
     "workflow.max_cycles", "workspace.projects_dir", "security.allowed_roots", "ui.theme",
 }
+# Réglages qui peuvent affaiblir la sécurité : chaque modification passe par une autorisation explicite.
+SENSITIVE_SETTINGS = {
+    "codex.executable", "claude.executable", "git.protected_branches", "git.allow_push", "security.allowed_roots",
+    "image.base_url", "image.monthly_budget_usd", "image.prices",
+}
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 class RpcError(Exception):
@@ -40,6 +47,7 @@ class RpcError(Exception):
 
 class App:
     def __init__(self) -> None:
+        self.shutdown_requested = asyncio.Event()
         self.bus = EventBus()
         self.db = Database(data_dir() / "astra.sqlite")
         self.secrets = Secrets()
@@ -52,6 +60,27 @@ class App:
         self.images = GPTImageAdapter(self.db, self.secrets)
         self.orch = Orchestrator(self.db, self.bus, self.team, self.projects, self.memory, self.approvals, self.locks)
         self.methods: dict[str, Callable[..., Any]] = self._methods()
+
+    def request_shutdown(self) -> dict[str, Any]:
+        """Demandé par la coque Tauri à la fermeture : le serveur stdio s'arrête proprement."""
+        self.shutdown_requested.set()
+        return {"ok": True}
+
+    async def shutdown(self, grace_s: float = 5) -> None:
+        """Coupe tous les agents (groupes de processus), laisse les missions s'arrêter, puis ferme la base.
+
+        Les missions interrompues seront marquées « arrêtées » au prochain démarrage et pourront reprendre."""
+        self.team.closing = True
+        await self.team.cancel_where()
+        for login in list(getattr(self.team, "_logins", {}).values()):
+            try:
+                await login.cancel(grace_s=1)
+            except Exception:  # noqa: BLE001
+                pass
+        tasks = [t for t in list(self.orch._mission_tasks.values()) + list(self.orch._chat_tasks.values()) if not t.done()]
+        if tasks:
+            await asyncio.wait(tasks, timeout=grace_s)
+        await self.team.cancel_where()  # au cas où une étape aurait relancé un agent entre-temps
 
     async def startup(self) -> None:
         self.orch.recover()
@@ -89,6 +118,7 @@ class App:
         return {
             # application
             "app.info": self.info,
+            "app.shutdown": self.request_shutdown,
             "app.backup": lambda: str(self.db.backup(data_dir() / "backups")),
             "settings.get": self.settings_get,
             "settings.set": self.settings_set,
@@ -179,13 +209,24 @@ class App:
         s["image.configured"] = self.images.configured()
         return s
 
-    def settings_set(self, key: str, value: Any) -> dict[str, Any]:
+    async def settings_set(self, key: str, value: Any) -> dict[str, Any]:
         if key not in SETTINGS_KEYS:
             raise RpcError("forbidden", f"Paramètre non modifiable : {key}")
         if key == "workflow.max_cycles":
             value = max(0, min(int(value), 10))
         if key == "codex.allow_write" and value:
             raise RpcError("forbidden", "Utilisez l'autorisation explicite pour donner l'écriture à GPT.")
+        if key == "image.base_url" and value:
+            url = urlparse(str(value))
+            if not (url.scheme == "https" or (url.scheme == "http" and url.hostname in _LOOPBACK)) or not url.hostname:
+                raise RpcError("invalid", "L'adresse de l'API d'images doit être en https (la clé API y est envoyée).")
+        if key in SENSITIVE_SETTINGS:
+            current = self.db.get_setting(key)
+            if value != current:
+                ok = await self.approvals.request("settings.security", f"Modifier le réglage « {key} »",
+                                                  {"réglage": key, "avant": current, "après": value}, timeout_s=600)
+                if not ok:
+                    raise SecurityError("Modification refusée.")
         self.db.set_setting(key, value)
         self.db.audit("user", "settings.set", key, {})
         if key.startswith(("codex.", "claude.")):

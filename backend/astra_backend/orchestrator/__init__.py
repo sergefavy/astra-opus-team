@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import subprocess
+import signal
 import time
 from pathlib import Path
 from typing import Any
@@ -28,15 +29,17 @@ from ..events import EventBus
 from ..git_manager import GitError
 from ..memory import Memory, read_context_file, write_context_file
 from ..project_manager import ProjectManager
-from ..security import Approvals, ProjectLocks, SecurityError
+from ..security import Approvals, ProjectLocks, SecurityError, ensure_inside
 from . import prompts
 
 TERMINAL = {"COMPLETED", "CANCELLED"}
 STOPPED = {"FAILED", "ESCALATED"}
 ACTIVE = {"CREATED", "PLANNING", "DEVELOPING", "REVIEWING", "REPORTING"}
 
+# Outils de Claude en développement. Pas de `cat`, `git diff` ni `git log` par Bash : ils permettent de lire ou
+# d'écrire hors du projet (`git diff --output=…`) ; l'orchestrateur fournit lui-même le diff et l'état Git.
 DEFAULT_CLAUDE_TOOLS = ["Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "TodoWrite",
-                        "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(ls:*)", "Bash(cat:*)"]
+                        "Bash(git status:*)", "Bash(ls:*)"]
 
 
 class MissionCancelled(Exception):
@@ -262,6 +265,8 @@ class Orchestrator:
                 await asyncio.wait_for(asyncio.shield(task), timeout=10)
             except (asyncio.TimeoutError, Exception):  # noqa: BLE001
                 task.cancel()
+                # Attendre la fin réelle : une reprise immédiate ne doit pas croire la mission encore en cours.
+                await asyncio.gather(task, return_exceptions=True)
         m = self.db.get("missions", mission_id)
         if m and m["state"] not in TERMINAL:
             self._set(mission_id, state="CANCELLED")
@@ -314,6 +319,7 @@ class Orchestrator:
             self._status(mission_id, str(exc), kind="error")
             return
         try:
+            self._ensure_mission_branch(mission_id, project)
             while True:
                 await self._gate(mission_id)
                 m = self.db.get("missions", mission_id)
@@ -347,15 +353,42 @@ class Orchestrator:
             self.bus.emit("mission.updated", {"id": mission_id})
 
     # -- étapes ---------------------------------------------------------------
+    def _ensure_mission_branch(self, mission_id: str, project: dict[str, Any]) -> None:
+        """À chaque (re)prise : travailler sur la branche de la mission, jamais sur celle où le dépôt a été laissé."""
+        m = self.db.get("missions", mission_id)
+        if not m or not m.get("branch"):
+            return
+        repo = self.projects.repo(project["id"])
+        if repo.current_branch() == m["branch"]:
+            return
+        if repo.is_dirty():
+            raise GitError(f"Le dépôt est sur `{repo.current_branch()}` avec des modifications non enregistrées : "
+                           f"créez un checkpoint avant de reprendre la mission sur `{m['branch']}`.")
+        repo.switch(m["branch"])
+        self._status(mission_id, f"Retour sur la branche de mission `{m['branch']}`.")
+
     def _prepare_branch(self, m: dict[str, Any], project: dict[str, Any]) -> None:
         repo = self.projects.repo(project["id"])
         if not repo.is_repo():
             raise GitError("Le projet n'est pas un dépôt Git.")
         if not repo.has_commits():
             repo.commit_all("chore: commit initial (ASTRA-OPUS TEAM)", allow_empty=True)
-        base = repo.current_branch() or "HEAD"
+        current = repo.current_branch() or "HEAD"
         branch = f"astra/mission-{m['id'][4:]}"
-        repo.create_branch(branch)
+        if current == branch:
+            # Reprise après un arrêt entre la création de la branche et son enregistrement.
+            base = self.db.get_setting("git.default_branch") or "main"
+        else:
+            base = current
+            if current.startswith("astra/mission-"):
+                # Nouvelle mission lancée depuis la branche d'une autre : elle en reprend le travail,
+                # mais sa fusion vise la même base (et passe donc par la même protection).
+                prev = self.db.one("SELECT base_branch FROM missions WHERE branch = ?", (current,))
+                base = (prev or {}).get("base_branch") or self.db.get_setting("git.default_branch") or "main"
+            if branch in {b["name"] for b in repo.branches()}:
+                repo.switch(branch)
+            else:
+                repo.create_branch(branch)
         saved = repo.commit_all(f"chore(astra): travail en cours au lancement de la mission {m['id']}")
         self._set(m["id"], branch=branch, base_branch=base)
         note = " Les modifications non enregistrées ont été commitées sur cette branche." if saved else ""
@@ -511,8 +544,8 @@ class Orchestrator:
         report = await self._structured("CLAUDE_CODE", req, "final_report", m, purpose="report")
         root = Path(project["path"])
         rel = Path("docs") / "astra" / "reports" / f"{m['id']}.md"
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(report["markdown"], encoding="utf-8")
+        ensure_inside(root, rel.parent).mkdir(parents=True, exist_ok=True)  # aucun lien symbolique vers l'extérieur
+        ensure_inside(root, rel).write_text(report["markdown"], encoding="utf-8")
         self.memory.add(project["id"], "report", f"{m['id']} : {report['summary'][:1500]}")
         for issue in report.get("known_issues", []):
             self.memory.add(project["id"], "issue", issue)
@@ -623,11 +656,25 @@ async def run_test_command(cmd: str, cwd: Path, timeout_s: float = 900) -> dict[
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
         code = proc.returncode
-    except asyncio.TimeoutError:
-        proc.kill()
-        out, code = b"(delai depasse)", -1
+    except BaseException as exc:  # délai dépassé ou annulation : tuer tout le groupe, pas seulement le shell
+        _kill_tree(proc.pid)
+        await proc.wait()
+        if not isinstance(exc, asyncio.TimeoutError):
+            raise
+        out, code = f"(délai de {int(timeout_s)} s dépassé : commande arrêtée)".encode(), -1
     text = out.decode("utf-8", "replace")
     return {"command": cmd, "exit_code": code, "passed": code == 0, "duration_s": round(time.time() - started, 1), "output_tail": text[-4000:]}
+
+
+def _kill_tree(pid: int) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def _chat_sandbox(conversation_id: str) -> Path:

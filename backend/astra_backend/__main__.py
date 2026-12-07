@@ -17,9 +17,13 @@ import argparse
 import asyncio
 import json
 import os
+import hmac
 import secrets
+import signal
 import sys
+import threading
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from .app import App, RpcError
 
@@ -60,24 +64,63 @@ async def serve_stdio() -> None:
     await app.startup()
     await send({"event": "app.ready", "data": app.info()})
 
-    # Lecture de stdin dans un thread : fonctionne aussi avec les tubes anonymes de Windows.
-    stdin = sys.stdin.buffer
+    # Lecture de stdin dans un thread démon : fonctionne avec les tubes anonymes de Windows et ne bloque pas la sortie.
+    lines: asyncio.Queue[bytes] = asyncio.Queue()
+
+    def reader() -> None:
+        stdin = sys.stdin.buffer
+        while True:
+            raw = stdin.readline()
+            loop.call_soon_threadsafe(lines.put_nowait, raw)
+            if not raw:
+                return
+
+    threading.Thread(target=reader, name="stdin-reader", daemon=True).start()
+    _install_term_handler(loop, app)
+
     pending: set[asyncio.Task[None]] = set()
+    stop = asyncio.create_task(app.shutdown_requested.wait())
     while True:
-        raw = await asyncio.to_thread(stdin.readline)
+        nxt = asyncio.create_task(lines.get())
+        done, _ = await asyncio.wait({nxt, stop}, return_when=asyncio.FIRST_COMPLETED)
+        if stop in done:
+            nxt.cancel()
+            break
+        raw = nxt.result()
         if not raw:
             break  # Tauri a fermé le tube : on s'arrête proprement.
         task = asyncio.create_task(_handle(app, raw.decode("utf-8"), send))
         pending.add(task)
         task.add_done_callback(pending.discard)
-    # Répondre aux requêtes en vol (courtes) avant de partir, puis couper les agents.
+    stop.cancel()
+    # Répondre aux requêtes courtes en vol (dont la réponse à app.shutdown), puis couper les agents.
     if pending:
-        await asyncio.wait(pending, timeout=30)
-    await app.team.cancel_where()
+        await asyncio.wait(pending, timeout=5 if app.shutdown_requested.is_set() else 30)
+    await app.shutdown()
     for task in list(pending):
         task.cancel()
     await asyncio.gather(*pending, return_exceptions=True)
     app.db.close()
+
+
+def _install_term_handler(loop: asyncio.AbstractEventLoop, app: App) -> None:
+    """SIGTERM / SIGINT : même arrêt propre que la fermeture de l'application (agents coupés)."""
+    if sys.platform == "win32":
+        return
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, app.shutdown_requested.set)
+        except (NotImplementedError, RuntimeError):
+            pass
+
+
+# Origines acceptées par le WebSocket de développement (serveur Vite) ; None = client hors navigateur.
+DEV_ORIGINS = ["http://127.0.0.1:1420", "http://localhost:1420", None]
+
+
+def _token_ok(path: str, token: str) -> bool:
+    given = (parse_qs(urlparse(path).query).get("token") or [""])[0]
+    return hmac.compare_digest(given.encode(), token.encode())
 
 
 async def serve_ws(port: int, token: str) -> None:
@@ -97,7 +140,7 @@ async def serve_ws(port: int, token: str) -> None:
 
     async def handler(ws: Any) -> None:
         path = getattr(getattr(ws, "request", None), "path", "") or ""
-        if f"token={token}" not in path:
+        if not _token_ok(path, token):
             await ws.close(code=4401, reason="jeton invalide")
             return
         clients.add(ws)
@@ -112,7 +155,8 @@ async def serve_ws(port: int, token: str) -> None:
         finally:
             clients.discard(ws)
 
-    async with websockets.serve(handler, "127.0.0.1", port, max_size=64 * 1024 * 1024):
+    # Une page web quelconque ne peut pas se connecter : son origine est refusée avant même le jeton.
+    async with websockets.serve(handler, "127.0.0.1", port, max_size=64 * 1024 * 1024, origins=DEV_ORIGINS):
         print(f"ASTRA backend (dev) sur ws://127.0.0.1:{port}/?token={token}", file=sys.stderr, flush=True)
         await asyncio.Future()
 

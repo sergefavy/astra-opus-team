@@ -22,6 +22,14 @@ from ..config import child_env, which
 
 _IDENTITY = ["-c", "user.name=Astra-Opus Team", "-c", "user.email=astra-opus@localhost"]
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
+_REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+
+
+def _ref(value: str) -> str:
+    """Référence Git passée en argument : jamais une option (`--output=…`), jamais de caractère de contrôle."""
+    if not value or value.startswith("-") or any(c in value for c in "\x00\n\r\t ") or len(value) > 250:
+        raise GitError(f"Référence Git invalide : {value!r}")
+    return value
 CHECKPOINT_PREFIX = "astra-cp-"
 
 
@@ -114,7 +122,7 @@ class GitRepo:
         if not self.has_commits():
             return []
         fmt = "%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f%D%x1e"
-        args = ["log", f"-n{int(limit)}", f"--format={fmt}"] + ([ref] if ref else [])
+        args = ["log", f"-n{int(limit)}", f"--format={fmt}"] + ([_ref(ref)] if ref else [])
         res = self._git(*args)
         commits = []
         for rec in res.out.split("\x1e"):
@@ -128,9 +136,9 @@ class GitRepo:
     def diff(self, base: str | None = None, target: str | None = None, path: str | None = None, max_bytes: int = 400_000) -> str:
         args = ["diff", "--no-color", "--no-ext-diff"]
         if base:
-            args.append(base)
+            args.append(_ref(base))
         if target:
-            args.append(target)
+            args.append(_ref(target))
         if path:
             args += ["--", path]
         text = self._git(*args).out
@@ -188,8 +196,10 @@ class GitRepo:
         return out
 
     def create_branch(self, name: str, start: str | None = None, switch: bool = True) -> None:
-        if not _BRANCH_RE.match(name) or ".." in name:
+        if not _BRANCH_RE.match(name) or ".." in name or name.startswith("-"):
             raise GitError(f"Nom de branche invalide : {name}")
+        if start:
+            _ref(start)
         if switch:
             self._git("switch", "-c", name, *([start] if start else []))
         else:
@@ -198,7 +208,7 @@ class GitRepo:
     def switch(self, name: str) -> None:
         if self.is_dirty():
             raise GitError("Des modifications ne sont pas enregistrées : créez un checkpoint avant de changer de branche.")
-        self._git("switch", name)
+        self._git("switch", _ref(name))
 
     def restore_checkpoint(self, tag: str) -> dict[str, Any]:
         """Restauration non destructive : sauvegarde puis nouvelle branche au checkpoint."""
@@ -214,7 +224,8 @@ class GitRepo:
     def merge(self, source: str, target: str) -> str:
         if self.is_dirty():
             raise GitError("Arbre de travail non propre : fusion refusée.")
-        self._git("switch", target)
+        _ref(source)
+        self._git("switch", _ref(target))
         res = self._git("merge", "--no-ff", "-m", f"astra: fusion de {source} dans {target}", source, check=False, identity=True)
         if res.code != 0:
             self._git("merge", "--abort", check=False)
@@ -225,9 +236,12 @@ class GitRepo:
         return self._git("remote", check=False).out.split()
 
     def push(self, remote: str, branch: str) -> str:
-        if branch.startswith("-") or remote.startswith("-"):
-            raise GitError("Argument invalide.")
-        res = self._git("push", remote, branch, timeout=180)
+        if not _REMOTE_RE.match(remote or ""):
+            raise GitError(f"Nom de dépôt distant invalide : {remote!r}")
+        if not _BRANCH_RE.match(branch or "") or branch.startswith("-") or ".." in branch:
+            raise GitError(f"Nom de branche invalide : {branch!r}")
+        # Référence complète et explicite : ni forçage (+), ni suppression (:x), ni autre destination.
+        res = self._git("push", remote, f"refs/heads/{branch}:refs/heads/{branch}", timeout=180)
         return (res.out + res.err).strip()
 
 

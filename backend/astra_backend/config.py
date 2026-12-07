@@ -72,7 +72,7 @@ def login_shell_path() -> str:
 # Variables qu'on ne transmet jamais aux CLI : elles feraient croire à une
 # session Claude Code imbriquée ou exposeraient des jetons internes.
 _STRIPPED_ENV_PREFIXES = ("ASTRA_INTERNAL_",)
-_STRIPPED_ENV_KEYS = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"}
+_STRIPPED_ENV_KEYS = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "ASTRA_DEV_TOKEN"}
 
 
 def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:

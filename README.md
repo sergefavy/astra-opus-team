@@ -72,7 +72,7 @@ npm run app:dev          # application desktop (backend lancé depuis les source
 Interface seule dans un navigateur, branchée au vrai backend :
 
 ```bash
-npm run backend:dev      # WebSocket local 127.0.0.1:8765, protégé par jeton
+npm run backend:dev      # WebSocket local 127.0.0.1:8765 : jeton + origine du serveur Vite uniquement
 ```
 
 ```bash
@@ -82,7 +82,7 @@ npm run dev:web          # http://127.0.0.1:1420
 Tests :
 
 ```bash
-npm run test:backend     # 34 tests, CLI simulées, aucun compte requis
+npm run test:backend     # 52 tests, CLI simulées, aucun compte requis
 ```
 
 ```bash

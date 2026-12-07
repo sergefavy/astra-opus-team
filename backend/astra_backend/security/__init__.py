@@ -19,6 +19,7 @@ SENSITIVE_ACTIONS = {
     "project.remove": "Retrait d'un projet de l'application",
     "agent.codex_write": "Autoriser GPT à modifier des fichiers",
     "image.over_budget": "Génération d'image au-delà du budget",
+    "settings.security": "Modification d'un réglage de sécurité",
 }
 
 
@@ -40,33 +41,51 @@ def _forbidden_roots() -> list[Path]:
     return [r.resolve() for r in roots]
 
 
+def _key(path: Path) -> str:
+    """Forme comparable d'un chemin : macOS et Windows ignorent la casse."""
+    text = str(path)
+    return text.casefold() if sys.platform == "darwin" or os.name == "nt" else text
+
+
+def _within(child: Path, root: Path) -> bool:
+    """`child` est `root` ou se trouve dessous (comparaison insensible à la casse si le système l'est)."""
+    c, r = _key(child), _key(root)
+    if c == r:
+        return True
+    return c.startswith(r if r.endswith(os.sep) else r + os.sep)
+
+
+def _roots(roots: list[str] | None) -> list[Path]:
+    return [Path(r).expanduser().resolve() for r in roots or [] if str(r).strip()]
+
+
 def validate_project_dir(path: str | Path, allowed_roots: list[str] | None = None, must_exist: bool = True) -> Path:
-    """Refuse les dossiers système, le dossier personnel lui-même et tout ce qui sort des racines autorisées."""
+    """Refuse les dossiers système, le dossier personnel lui-même et tout ce qui sort des racines autorisées.
+
+    Une racine autorisée ne lève une zone système que si elle est située strictement à l'intérieur de cette
+    zone (ex. un dossier temporaire précis sous /private) : « / », « ~ » ou « /etc » ne lèvent rien.
+    """
     p = Path(path).expanduser()
     if not p.is_absolute():
         raise SecurityError("Le chemin du projet doit être absolu.")
     resolved = p.resolve()
     if must_exist and not resolved.is_dir():
         raise SecurityError(f"Dossier introuvable : {resolved}")
-    for root in _forbidden_roots():
-        if resolved == root:
+    forbidden = _forbidden_roots()
+    allowed = _roots(allowed_roots)
+    for root in forbidden:
+        if _key(resolved) == _key(root):
             raise SecurityError(f"Dossier refusé (système ou trop large) : {resolved}")
-    for root in _forbidden_roots():
-        if root in (Path("/").resolve(), Path.home().resolve()):
+    top = {_key(Path("/").resolve()), _key(Path.home().resolve())}
+    for root in forbidden:
+        if _key(root) in top or not _within(resolved, root):
             continue
-        if root in resolved.parents and not _under_any(resolved, allowed_roots):
+        exempt = any(_key(a) != _key(root) and _within(a, root) and _within(resolved, a) for a in allowed)
+        if not exempt:
             raise SecurityError(f"Dossier refusé (zone système) : {resolved}")
-    if allowed_roots and not _under_any(resolved, allowed_roots):
+    if allowed and not any(_within(resolved, a) for a in allowed):
         raise SecurityError(f"Dossier hors des répertoires de travail autorisés : {resolved}")
     return resolved
-
-
-def _under_any(path: Path, roots: list[str] | None) -> bool:
-    for r in roots or []:
-        root = Path(r).expanduser().resolve()
-        if path == root or root in path.parents:
-            return True
-    return False
 
 
 def ensure_inside(base: Path, candidate: str | Path) -> Path:
@@ -93,11 +112,19 @@ class Approvals:
         fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._waiters[approval_id] = fut
         self.bus.emit("approval.requested", {**row, "label": SENSITIVE_ACTIONS[action]})
+        def expire(reason: str) -> None:
+            self.db.update("approvals", "id", approval_id, {"status": "expired", "decided_at": time.time()})
+            self.db.audit("system", "approval.expired", action, {"approval_id": approval_id, "summary": summary, "reason": reason})
+            self.bus.emit("approval.decided", {"id": approval_id, "status": "expired"})
+
         try:
             approved = await asyncio.wait_for(fut, timeout=timeout_s)
         except asyncio.TimeoutError:
-            approved = False
-            self.db.update("approvals", "id", approval_id, {"status": "expired", "decided_at": time.time()})
+            expire("délai dépassé")
+            return False
+        except asyncio.CancelledError:
+            expire("demande abandonnée")
+            raise
         finally:
             self._waiters.pop(approval_id, None)
         self.db.audit("user", f"approval.{'granted' if approved else 'denied'}", action, {"approval_id": approval_id, "summary": summary})

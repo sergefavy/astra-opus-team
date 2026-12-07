@@ -97,6 +97,12 @@ async def test_rpc_stdio_protocol(env):
             line = await asyncio.wait_for(proc.stdout.readline(), 30)
             assert line, "le backend s'est arrêté"
             msg = json.loads(line)
+            if msg.get("event") == "approval.requested":
+                # Réglage de sécurité : l'utilisateur doit l'autoriser explicitement.
+                assert msg["data"]["action"] == "settings.security"
+                proc.stdin.write((json.dumps({"id": "apr", "method": "approvals.decide",
+                                              "params": {"approval_id": msg["data"]["id"], "approved": True}}) + "\n").encode())
+                await proc.stdin.drain()
             if pred(msg):
                 return msg
 

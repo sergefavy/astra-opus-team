@@ -35,17 +35,27 @@ async fn rpc(state: State<'_, Shared>, method: String, params: Option<Value>) ->
     let (tx, rx) = oneshot::channel();
     state.pending.lock().await.insert(id, tx);
     let line = json!({ "id": id, "method": method, "params": params.unwrap_or(json!({})) }).to_string() + "\n";
-    {
+    let written = {
         let mut guard = state.child.lock().await;
-        let child = guard.as_mut().ok_or_else(|| json!({"code": "backend_down", "message": "Le backend n'est pas démarré."}))?;
-        child
-            .write(line.as_bytes())
-            .map_err(|e| json!({"code": "backend_down", "message": format!("Écriture vers le backend impossible : {e}")}))?;
+        match guard.as_mut() {
+            None => Err(json!({"code": "backend_down", "message": "Le backend n'est pas démarré."})),
+            Some(child) => child
+                .write(line.as_bytes())
+                .map_err(|e| json!({"code": "backend_down", "message": format!("Écriture vers le backend impossible : {e}")})),
+        }
+    };
+    if let Err(err) = written {
+        state.pending.lock().await.remove(&id);
+        return Err(err);
     }
-    let reply = tokio::time::timeout(RPC_TIMEOUT, rx)
-        .await
-        .map_err(|_| json!({"code": "timeout", "message": "Le backend n'a pas répondu."}))?
-        .map_err(|_| json!({"code": "backend_down", "message": "Le backend s'est arrêté."}))?;
+    let reply = match tokio::time::timeout(RPC_TIMEOUT, rx).await {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(_)) => return Err(json!({"code": "backend_down", "message": "Le backend s'est arrêté."})),
+        Err(_) => {
+            state.pending.lock().await.remove(&id);
+            return Err(json!({"code": "timeout", "message": "Le backend n'a pas répondu."}));
+        }
+    };
     if let Some(err) = reply.get("error") {
         return Err(err.clone());
     }
@@ -61,11 +71,35 @@ async fn backend_state(state: State<'_, Shared>) -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
-async fn restart_backend(app: AppHandle, state: State<'_, Shared>) -> Result<(), String> {
+/// Arrêt propre : le backend coupe lui-même ses agents (groupes de processus) puis se termine.
+/// On ne force (kill) qu'au-delà du délai de grâce.
+async fn stop_backend(state: &Shared, grace: Duration) {
+    {
+        let mut guard = state.child.lock().await;
+        let Some(child) = guard.as_mut() else { return };
+        let line = json!({ "id": 0, "method": "app.shutdown", "params": {} }).to_string() + "\n";
+        if child.write(line.as_bytes()).is_err() {
+            if let Some(child) = guard.take() {
+                let _ = child.kill();
+            }
+            return;
+        }
+    }
+    let deadline = tokio::time::Instant::now() + grace;
+    while tokio::time::Instant::now() < deadline {
+        if state.child.lock().await.is_none() {
+            return; // `Terminated` reçu : arrêt propre terminé
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     if let Some(child) = state.child.lock().await.take() {
         let _ = child.kill();
     }
+}
+
+#[tauri::command]
+async fn restart_backend(app: AppHandle, state: State<'_, Shared>) -> Result<(), String> {
+    stop_backend(state.inner(), Duration::from_secs(8)).await;
     *state.ready.lock().await = None;
     *state.exit.lock().await = None;
     spawn_backend(&app, state.inner().clone()).await
@@ -167,13 +201,9 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            // Fermer stdin suffit : le backend s'arrête proprement et coupe ses agents.
+            // Le backend arrête ses agents avant de partir ; kill seulement s'il ne répond plus.
             let state = handle.state::<Shared>().inner().clone();
-            tauri::async_runtime::block_on(async move {
-                if let Some(child) = state.child.lock().await.take() {
-                    let _ = child.kill();
-                }
-            });
+            tauri::async_runtime::block_on(async move { stop_backend(&state, Duration::from_secs(8)).await });
         }
     });
 }
