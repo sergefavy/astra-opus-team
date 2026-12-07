@@ -1,0 +1,38 @@
+{
+  "name": "astra-opus-team",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev:web": "vite --config frontend/vite.config.ts",
+    "build:web": "tsc -p frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts",
+    "test:web": "vitest run --config frontend/vite.config.ts",
+    "test:backend": "cd backend && PYTHONPATH=tests .venv/bin/python -m pytest -q",
+    "backend:dev": "cd backend && .venv/bin/python -m astra_backend --ws 8765 --token dev-local",
+    "build:sidecar": "node scripts/build-sidecar.mjs",
+    "tauri": "tauri",
+    "app:dev": "tauri dev",
+    "app:build": "npm run build:sidecar && tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-shell": "^2.6.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^27.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^3.2.7"
+  }
+}

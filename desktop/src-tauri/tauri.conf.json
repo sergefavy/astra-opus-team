@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ASTRA-OPUS TEAM",
+  "version": "0.1.0",
+  "identifier": "team.astra-opus.desktop",
+  "build": {
+    "beforeDevCommand": { "script": "npm run dev:web", "cwd": ".." },
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": { "script": "npm run build:web", "cwd": ".." },
+    "frontendDist": "../../frontend/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ASTRA-OPUS TEAM",
+        "width": 1380,
+        "height": 880,
+        "minWidth": 980,
+        "minHeight": 620,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis", "msi"],
+    "category": "DeveloperTool",
+    "shortDescription": "Équipe d'agents IA collaboratifs (Codex, Claude Code, GPT Image)",
+    "copyright": "© 2026 ASTRA-OPUS TEAM",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["binaries/astra-backend"],
+    "macOS": { "minimumSystemVersion": "11.0" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}
