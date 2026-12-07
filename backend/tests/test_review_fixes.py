@@ -127,6 +127,8 @@ async def test_backend_shutdown_kills_running_agents(env, monkeypatch, how):
     else:
         proc.send_signal(signal.SIGTERM)
     await asyncio.wait_for(proc.wait(), 20)
+    # Sortie propre : pas d'abort() à la finalisation (thread de lecture de stdin bloqué).
+    assert proc.returncode == 0, f"le backend s'est terminé avec le code {proc.returncode}"
     for _ in range(250):
         if not pid_alive(agent_pid):
             break

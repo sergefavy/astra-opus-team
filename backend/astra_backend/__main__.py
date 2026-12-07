@@ -64,16 +64,36 @@ async def serve_stdio() -> None:
     await app.startup()
     await send({"event": "app.ready", "data": app.info()})
 
-    # Lecture de stdin dans un thread démon : fonctionne avec les tubes anonymes de Windows et ne bloque pas la sortie.
+    # Lecture de stdin dans un thread démon (fonctionne avec les tubes anonymes de Windows). On lit le descripteur 0
+    # directement : un `sys.stdin.buffer.readline()` bloqué garde le verrou du tampon, et Python s'arrête alors par
+    # abort() en finalisant stdin (« could not acquire lock … at interpreter shutdown »).
     lines: asyncio.Queue[bytes] = asyncio.Queue()
 
+    def put(line: bytes) -> bool:
+        try:
+            loop.call_soon_threadsafe(lines.put_nowait, line)
+            return True
+        except RuntimeError:  # boucle déjà fermée : le backend s'arrête
+            return False
+
     def reader() -> None:
-        stdin = sys.stdin.buffer
+        fd = sys.stdin.fileno()
+        pending_bytes = b""
         while True:
-            raw = stdin.readline()
-            loop.call_soon_threadsafe(lines.put_nowait, raw)
-            if not raw:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                if pending_bytes:
+                    put(pending_bytes)
+                put(b"")
                 return
+            pending_bytes += chunk
+            *complete, pending_bytes = pending_bytes.split(b"\n")
+            for line in complete:
+                if not put(line + b"\n"):
+                    return
 
     threading.Thread(target=reader, name="stdin-reader", daemon=True).start()
     _install_term_handler(loop, app)
