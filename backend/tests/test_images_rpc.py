@@ -119,3 +119,19 @@ async def test_rpc_stdio_protocol(env):
     proc.stdin.close()
     await asyncio.wait_for(proc.wait(), 15)
     assert proc.returncode == 0
+
+
+async def test_rpc_stdio_answers_pending_request_then_exits_on_eof(env):
+    """Tauri ferme stdin à la sortie : le backend répond aux requêtes en vol puis s'arrête."""
+    backend = Path(__file__).resolve().parents[1]
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "astra_backend", cwd=str(backend),
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    proc.stdin.write(b'{"id": 7, "method": "agents.status"}\n')
+    await proc.stdin.drain()
+    proc.stdin.close()
+    out, _ = await asyncio.wait_for(proc.communicate(), 60)
+    replies = [json.loads(l) for l in out.decode().splitlines() if l.strip()]
+    assert any(r.get("id") == 7 and "result" in r for r in replies)
+    assert proc.returncode == 0

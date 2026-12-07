@@ -20,3 +20,4 @@ Thumbs.db
 # Secrets locaux (jamais commités)
 .env
 .env.*
+backend/astra-backend.spec

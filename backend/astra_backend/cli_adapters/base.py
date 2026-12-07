@@ -162,6 +162,9 @@ async def run_capture(argv: list[str], cwd: Path | None = None, timeout_s: float
     except asyncio.TimeoutError:
         await handle.cancel()
         return 124, "", f"délai dépassé ({timeout_s:.0f} s)"
+    except asyncio.CancelledError:
+        await handle.cancel()  # pas de processus orphelin
+        raise
     return handle.proc.returncode or 0, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 

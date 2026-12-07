@@ -70,7 +70,13 @@ async def serve_stdio() -> None:
         task = asyncio.create_task(_handle(app, raw.decode("utf-8"), send))
         pending.add(task)
         task.add_done_callback(pending.discard)
+    # Répondre aux requêtes en vol (courtes) avant de partir, puis couper les agents.
+    if pending:
+        await asyncio.wait(pending, timeout=30)
     await app.team.cancel_where()
+    for task in list(pending):
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
     app.db.close()
 
 
