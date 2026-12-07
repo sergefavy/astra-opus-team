@@ -53,7 +53,9 @@ Liste honnête de ce qui n'est pas fait ou pas vérifié dans la version 0.1.0.
 - Pas de mise à jour automatique de l'application.
 - Pas de signature ni de notarisation tant que les certificats ne sont pas fournis (voir `installers/README.md`).
 - Application de barre de menus sur macOS (pas d'icône dans le Dock). Raccourci ⌃⌥A fixe : pas encore modifiable dans
-  les paramètres ; s'il est déjà pris par une autre application, seul le clic sur l'icône ouvre ASTRA. Sous Windows, l'icône va dans la zone de notification ; non testé.
+  les paramètres ; s'il est déjà pris par une autre application, seul le clic sur l'icône ouvre ASTRA. La touche « A »
+  est cherchée dans la disposition du clavier au lancement (AZERTY, QWERTY…) : après un changement de disposition,
+  relancez ASTRA. Sous Windows, l'icône va dans la zone de notification ; non testé.
 - Une fenêtre principale ; pas de synchronisation entre machines.
 - La publication distante (`git push`) existe mais reste désactivée par défaut et demande une autorisation.
 - Interface en français uniquement.

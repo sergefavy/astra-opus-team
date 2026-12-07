@@ -202,7 +202,91 @@ const MARGIN: f64 = 8.0;
 const OPEN_SHORTCUT_LABEL: &str = "Ctrl+Alt+A";
 
 fn open_shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA)
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), letter_key('a'))
+}
+
+/// Touche physique qui produit `ch` sur le clavier actif. Les raccourcis globaux sont enregistrés par
+/// position physique (QWERTY) : sur un clavier AZERTY, la touche marquée « A » est la position du Q.
+#[cfg(target_os = "macos")]
+fn letter_key(ch: char) -> Code {
+    use std::sync::OnceLock;
+    static RESOLVED: OnceLock<Code> = OnceLock::new();
+    *RESOLVED.get_or_init(|| {
+        let code = keyboard_layout::keycode_for(ch).and_then(code_from_mac_keycode);
+        eprintln!("[astra] raccourci : lettre « {ch} » → touche {code:?} (disposition du clavier actif)");
+        code.unwrap_or(Code::KeyA)
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn letter_key(_ch: char) -> Code {
+    Code::KeyA // Windows : les raccourcis globaux suivent déjà la disposition (touches virtuelles)
+}
+
+/// Codes de touche macOS (positions ANSI) des lettres → `Code` du plugin.
+#[cfg(target_os = "macos")]
+fn code_from_mac_keycode(k: u16) -> Option<Code> {
+    Some(match k {
+        0 => Code::KeyA, 11 => Code::KeyB, 8 => Code::KeyC, 2 => Code::KeyD, 14 => Code::KeyE, 3 => Code::KeyF,
+        5 => Code::KeyG, 4 => Code::KeyH, 34 => Code::KeyI, 38 => Code::KeyJ, 40 => Code::KeyK, 37 => Code::KeyL,
+        46 => Code::KeyM, 45 => Code::KeyN, 31 => Code::KeyO, 35 => Code::KeyP, 12 => Code::KeyQ, 15 => Code::KeyR,
+        1 => Code::KeyS, 17 => Code::KeyT, 32 => Code::KeyU, 9 => Code::KeyV, 13 => Code::KeyW, 7 => Code::KeyX,
+        16 => Code::KeyY, 6 => Code::KeyZ, 41 => Code::Semicolon, 39 => Code::Quote, 43 => Code::Comma,
+        47 => Code::Period, 44 => Code::Slash, 33 => Code::BracketLeft, 30 => Code::BracketRight,
+        _ => return None,
+    })
+}
+
+/// Lecture de la disposition du clavier (API Text Input Sources de macOS, à appeler sur le fil principal).
+#[cfg(target_os = "macos")]
+mod keyboard_layout {
+    use std::ffi::c_void;
+
+    #[link(name = "Carbon", kind = "framework")]
+    extern "C" {
+        fn TISCopyCurrentKeyboardLayoutInputSource() -> *mut c_void;
+        fn TISGetInputSourceProperty(source: *mut c_void, key: *const c_void) -> *const c_void;
+        static kTISPropertyUnicodeKeyLayoutData: *const c_void;
+        fn LMGetKbdType() -> u8;
+        fn UCKeyTranslate(
+            layout: *const c_void, key_code: u16, key_action: u16, modifier_key_state: u32, keyboard_type: u32,
+            key_translate_options: u32, dead_key_state: *mut u32, max_length: usize, actual_length: *mut usize,
+            unicode_string: *mut u16,
+        ) -> i32;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFDataGetBytePtr(data: *const c_void) -> *const u8;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    const KEY_ACTION_DOWN: u16 = 0;
+    const NO_DEAD_KEYS: u32 = 1; // kUCKeyTranslateNoDeadKeysMask
+
+    pub fn keycode_for(ch: char) -> Option<u16> {
+        unsafe {
+            let source = TISCopyCurrentKeyboardLayoutInputSource();
+            if source.is_null() {
+                return None;
+            }
+            let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+            let mut found = None;
+            if !data.is_null() {
+                let layout = CFDataGetBytePtr(data) as *const c_void;
+                let kbd = LMGetKbdType() as u32;
+                for code in 0u16..128 {
+                    let (mut dead, mut len, mut buf) = (0u32, 0usize, [0u16; 4]);
+                    let status = UCKeyTranslate(layout, code, KEY_ACTION_DOWN, 0, kbd, NO_DEAD_KEYS, &mut dead, buf.len(), &mut len, buf.as_mut_ptr());
+                    if status == 0 && len == 1 && char::from_u32(buf[0] as u32).map(|c| c.to_ascii_lowercase()) == Some(ch) {
+                        found = Some(code);
+                        break;
+                    }
+                }
+            }
+            CFRelease(source as *const c_void);
+            found
+        }
+    }
 }
 
 /// « Toujours au premier plan » (menu de l'icône) : vaut pour Astra et pour la fenêtre ChatGPT.
@@ -294,12 +378,16 @@ fn toggle_main(app: &AppHandle, anchor: Option<&tauri::Rect>, source: &str) {
         }
         show(app, &win);
     }
-    eprintln!(
-        "[astra] {source} : {} (visible={}, clé={})",
-        if visible { "masquée" } else { "affichée" },
-        win.is_visible().unwrap_or(false),
-        win.is_focused().unwrap_or(false)
-    );
+    eprintln!("[astra] {source} : {}", if visible { "masquée" } else { "affichée" });
+    if !visible {
+        // L'activation est asynchrone : on relève l'état un peu plus tard.
+        let w = win.clone();
+        let src = source.to_string();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            eprintln!("[astra] {src} : 0,4 s après → visible={}, clé={}", w.is_visible().unwrap_or(false), w.is_focused().unwrap_or(false));
+        });
+    }
 }
 
 #[tauri::command]
