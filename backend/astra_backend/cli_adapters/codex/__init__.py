@@ -80,7 +80,7 @@ class CodexAdapter(CliAdapter):
             "-c", f'sandbox_mode="{self.sandbox_for(req.mode)}"',
             "-c", 'approval_policy="never"',
         ]
-        if _LEAN_OK.get(exe):
+        if _LEAN_OK.get(exe) and req.mode != "image":  # la compétence imagegen vit dans les plugins
             for feature in LEAN_DISABLE:
                 argv += ["--disable", feature]
         if req.model:

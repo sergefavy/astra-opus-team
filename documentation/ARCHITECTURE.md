@@ -46,11 +46,22 @@ Un état « obsolète » signifie qu'une option indispensable manque dans l'aide
 `usage`, `warning`, `error`, `result`. Les formats réels capturés servent de fixtures
 (`backend/tests/fixtures/*_real.jsonl`).
 
+## Routage des modèles
+
+`astra_backend/routing.py` choisit (modèle, effort) pour chaque appel à partir d'une **route** : `gpt.chat`,
+`gpt.plan`, `gpt.review`, `gpt.image`, `claude.chat`, `claude.develop.<LOW|MEDIUM|HIGH|CRITICAL>`, `claude.report`.
+La difficulté vient du champ `difficulty` des contrats (`architect_plan`, `review`, `development_request`), donné par
+GPT ; `MEDIUM` si elle manque. `@light` / `@strong` désignent le plus léger et le plus fort des modèles GPT visibles du
+compte. Réglages : `routing.auto` (vrai par défaut) et `routing.table` (surcharges validées). Un modèle refusé par le
+compte est mémorisé et l'appel est relancé une fois avec le modèle disponible juste en dessous
+(`RunResult.fallback_from`). Le modèle et l'effort réels sont enregistrés dans `runs` et dans le message.
+
 ## Contrats entre agents
 
 Schémas JSON Schema 2020-12 dans `backend/astra_backend/schemas/` :
 
-- `architect_plan` — sortie de GPT en planification (résumé, analyse, architecture, décisions, risques, tâches) ;
+- `architect_plan` — sortie de GPT en planification (résumé, analyse, architecture, décisions, risques, tâches avec
+  `difficulty`) ;
 - `development_request` — demande GPT → Claude (exemple du cahier des charges, `task_id` = `TASK-NNN`) ;
 - `development_report` — compte rendu Claude → GPT (+ `design_issues` pour signaler un problème de conception) ;
 - `review` — verdict de GPT (`APPROVED` / `CHANGES_REQUESTED`) et tâches de correction ;

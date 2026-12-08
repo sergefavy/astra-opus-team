@@ -47,6 +47,9 @@ export interface ImageStatus {
   models: string[];
   state: "unconfigured" | "ready" | "error";
   error: string | null;
+  /** codex : outil image_gen de Codex (abonnement) ; api : clé d'API OpenAI. */
+  provider?: "codex" | "api";
+  detail?: string;
 }
 
 export interface Project {

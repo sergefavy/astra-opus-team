@@ -20,6 +20,17 @@ Liste honnête de ce qui n'est pas fait ou pas vérifié dans la version 0.1.0.
   changement profond demandera une mise à jour de l'adaptateur. Les fixtures réelles sont dans `backend/tests/fixtures/`.
 - **Modèle Codex** : si `~/.codex/config.toml` impose un modèle indisponible pour un compte ChatGPT, il faut choisir
   un modèle dans les paramètres de l'application.
+- **Catalogue et refus des modèles** : la liste GPT vient de `codex debug models` (non documentée comme API stable).
+  Le repli après refus repose sur le texte des erreurs réellement observées en décembre 2026 (« The 'gpt-6-astra'
+  model is not supported when using Codex with a ChatGPT account », « Fable 5.2 requires usage credits ») ; un autre
+  libellé ferait échouer l'appel normalement, sans repli. Le classement des modèles GPT est déduit de leur nom
+  (luna < terra < astra, puis numéro de version).
+- **Génération d'images par Codex** : chemin relevé sur une vraie session (offre Plus, octobre 2026 : images dans
+  `$CODEX_HOME/generated_images/<fil>/`). Sur l'offre gratuite (décembre 2026), Codex n'a pas l'outil : l'application
+  le signale. Le parcours complet dans l'application n'a été vérifié qu'avec une Codex simulée, faute d'offre payante
+  sur le compte de test.
+- **Allègement de Codex** : `--disable plugins --disable apps` (≈ 15 % de contexte en moins par appel, mesuré) si la CLI
+  connaît l'option ; pas en génération d'images, où la compétence `imagegen` des plugins reste disponible.
 - **Sortie structurée stricte côté OpenAI** : les schémas sont simplifiés pour Codex (`pattern`, `minItems`… retirés),
   puis la sortie est revalidée contre le schéma complet par l'orchestrateur.
 - **Windows + `claude.cmd`** : le schéma JSON est passé en argument (`--json-schema`). Si Claude Code est installé

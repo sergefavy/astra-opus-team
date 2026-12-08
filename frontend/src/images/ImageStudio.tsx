@@ -44,12 +44,14 @@ export function ImageStudio() {
   const ready = image?.state === "ready";
   return (
     <main className="main">
-      <div className="topbar drag"><div className="topbar-title">Studio d'images · GPT Image</div></div>
+      <div className="topbar drag"><div className="topbar-title">Studio d'images · {image?.provider === "api" ? "API GPT Image" : "Codex image_gen"}</div></div>
       <div className="page"><div className="page-inner">
         {!ready && (
           <div className="card" style={{ marginBottom: 16 }}>
-            <div className="card-title">GPT Image n'est pas configuré</div>
-            <p className="hint">Ajoutez une clé API OpenAI dans les paramètres. Ce connecteur est indépendant de Codex et ses coûts sont suivis séparément.</p>
+            <div className="card-title">{image?.provider === "api" ? "GPT Image n'est pas configuré" : "Codex n'est pas connecté"}</div>
+            <p className="hint">{image?.provider === "api"
+              ? "Ajoutez une clé API OpenAI dans les paramètres, ou revenez au fournisseur Codex (abonnement ChatGPT)."
+              : "Connectez Codex (compte ChatGPT) dans les paramètres. Les images passent alors par votre abonnement, sans clé d'API."}</p>
             <button className="btn primary sm" onClick={() => setState({ view: "settings" })}>Ouvrir les paramètres</button>
           </div>
         )}
@@ -83,6 +85,7 @@ export function ImageStudio() {
             <span className="spacer" />
             <button className="btn primary" disabled={!ready || !pid || !prompt.trim() || busy} onClick={generate}>{busy ? "Génération…" : refs.length ? "Modifier" : "Générer"}</button>
           </div>
+          {image?.provider !== "api" && <div className="hint" style={{ marginTop: 6 }}>Codex génère l'image avec votre abonnement ChatGPT (offres payantes ; l'offre gratuite n'a pas l'outil). Comptez une à deux minutes.</div>}
           <div className="hint" style={{ marginTop: 6 }}>Les images sont enregistrées dans <code>assets/images/</code> du projet et peuvent être citées dans les tâches de Claude.</div>
         </div>
 

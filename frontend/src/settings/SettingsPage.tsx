@@ -75,6 +75,15 @@ export function SettingsPage() {
         </Group>
 
         <Group title="GPT Image">
+          <div className="seg" style={{ marginBottom: 8 }}>
+            {[["codex", "Codex (abonnement ChatGPT)"], ["api", "Clé d'API OpenAI"]].map(([v, l]) => (
+              <button key={v} className={(s["image.provider"] ?? "codex") === v ? "on" : ""} onClick={() => set("image.provider", v).then(() => refreshAgents(false))}>{l}</button>
+            ))}
+          </div>
+          {(s["image.provider"] ?? "codex") === "codex" ? (
+            <p className="hint">Les images passent par l'outil intégré de Codex (image_gen), avec votre connexion ChatGPT : pas de clé, pas de coût en plus de l'abonnement. Le modèle suit la ligne « GPT — génération d'image » du choix automatique. L'offre gratuite de ChatGPT ne propose pas cet outil : l'application le signale.</p>
+          ) : (
+          <>
           <p className="hint">Connecteur séparé de Codex : il utilise une clé API OpenAI dédiée, rangée dans le trousseau du système (jamais dans la base de données).</p>
           <Field label={`Clé API ${s["image.configured"] ? "(configurée)" : "(non configurée)"}`}>
             <div className="row">
@@ -97,6 +106,8 @@ export function SettingsPage() {
               <NumberInput placeholder="sortie" value={prices[imgModel]?.output_per_mtok} onSave={(v) => set("image.prices", { ...prices, [imgModel]: { ...prices[imgModel], output_per_mtok: v } })} />
             </div>
           </Field>
+          </>
+          )}
         </Group>
 
         <Group title="Workflow et Git">

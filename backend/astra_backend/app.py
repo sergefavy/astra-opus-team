@@ -19,6 +19,7 @@ from .database import Database
 from .events import EventBus
 from .git_manager import GitRepo
 from .image_service import GPTImageAdapter, ImageServiceError
+from .image_service.codex_images import generate_with_codex
 from .memory import CATEGORIES, GLOBAL_SCOPE, Memory
 from .orchestrator import Orchestrator, run_test_command
 from .project_manager import ProjectManager
@@ -206,7 +207,7 @@ class App:
             "memory.remove": self.memory.remove,
             "memory.categories": lambda: list(CATEGORIES),
             # images
-            "images.status": self.images.status,
+            "images.status": self.image_status,
             "images.set_key": self.image_set_key,
             "images.generate": self.image_generate,
             "images.edit": self.image_edit,
@@ -403,25 +404,46 @@ class App:
             if not ok:
                 raise SecurityError("Génération annulée : budget atteint.")
 
+    def image_provider(self) -> str:
+        return "api" if self.db.get_setting("image.provider") == "api" else "codex"
+
+    async def image_status(self) -> dict[str, Any]:
+        """Fournisseur d'images : Codex (abonnement, par défaut) ou l'API OpenAI (clé dédiée)."""
+        st = await self.images.status()
+        st["provider"] = self.image_provider()
+        if st["provider"] == "codex":
+            codex = (await self.team.statuses()).get("GPT_CODEX", {})
+            ok = codex.get("state") == "ready"
+            st.update({"state": "ready" if ok else "unconfigured", "model": "Codex · image_gen", "error": None,
+                       "detail": "Outil intégré de Codex, avec votre abonnement ChatGPT. Il n'est pas proposé "
+                                 "sur toutes les offres : l'application le dit si Codex ne produit pas d'image."})
+        return st
+
     async def image_generate(self, project_id: str, prompt: str, size: str = "auto", quality: str = "auto",
                              model: str | None = None, task_id: str | None = None, conversation_id: str | None = None) -> dict[str, Any]:
-        project = self.projects.get(project_id)
-        await self._image_budget_gate(prompt)
-        self.bus.emit("image.started", {"project_id": project_id, "prompt": prompt})
-        try:
-            row = await self.images.generate(project, prompt, size, quality, model, task_id)
-        finally:
-            self.bus.emit("image.finished", {"project_id": project_id})
-        if conversation_id:
-            self.orch.add_message(conversation_id, "agent", prompt, agent="GPT_IMAGE", kind="image", payload=row)
-        return row
+        return await self._image(project_id, prompt, [], size, quality, model, None, task_id, conversation_id)
 
     async def image_edit(self, project_id: str, prompt: str, images: list[str], size: str = "auto", quality: str = "auto",
                          model: str | None = None, parent_id: str | None = None, task_id: str | None = None,
                          conversation_id: str | None = None) -> dict[str, Any]:
+        if not images:
+            raise ImageServiceError("Aucune image de référence.")
+        return await self._image(project_id, prompt, images, size, quality, model, parent_id, task_id, conversation_id)
+
+    async def _image(self, project_id: str, prompt: str, refs: list[str], size: str, quality: str, model: str | None,
+                     parent_id: str | None, task_id: str | None, conversation_id: str | None) -> dict[str, Any]:
         project = self.projects.get(project_id)
-        await self._image_budget_gate(prompt)
-        row = await self.images.edit(project, prompt, images, size, quality, model, parent_id, task_id)
+        self.bus.emit("image.started", {"project_id": project_id, "prompt": prompt})
+        try:
+            if self.image_provider() == "codex":
+                row = await generate_with_codex(self.team, self.db, project, prompt, size, quality, refs, task_id,
+                                                parent_id, conversation_id)
+            else:
+                await self._image_budget_gate(prompt)
+                row = await (self.images.edit(project, prompt, refs, size, quality, model, parent_id, task_id) if refs
+                             else self.images.generate(project, prompt, size, quality, model, task_id))
+        finally:
+            self.bus.emit("image.finished", {"project_id": project_id})
         if conversation_id:
             self.orch.add_message(conversation_id, "agent", prompt, agent="GPT_IMAGE", kind="image", payload=row)
         return row

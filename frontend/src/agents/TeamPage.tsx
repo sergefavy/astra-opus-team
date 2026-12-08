@@ -24,14 +24,15 @@ export function TeamPage() {
           {(["GPT_CODEX", "CLAUDE_CODE"] as AgentId[]).map((a) => <AgentCard key={a} id={a} st={agents[a]} />)}
           <div className="card">
             <div className="card-title"><span className="avatar GPT_IMAGE" style={{ width: 26, height: 26 }}>I</span> GPT Image</div>
-            <div className="muted small" style={{ marginBottom: 10 }}>Visual Designer · API OpenAI Images (connecteur séparé)</div>
+            <div className="muted small" style={{ marginBottom: 10 }}>Visual Designer · {image?.provider === "api" ? "API OpenAI Images (clé dédiée)" : "outil image_gen de Codex (abonnement)"}</div>
             <span className={`chip ${image?.state === "ready" ? "ok" : image?.state === "error" ? "err" : "warn"}`}>
-              {image?.state === "ready" ? "Configuré" : image?.state === "error" ? "Erreur" : "Non configuré"}
+              {image?.state === "ready" ? "Prêt" : image?.state === "error" ? "Erreur" : image?.provider === "api" ? "Non configuré" : "Codex non connecté"}
             </span>
             <dl className="kv" style={{ marginTop: 12 }}>
               <dt>Modèle</dt><dd>{image?.model ?? "—"}</dd>
-              <dt>Disponibles</dt><dd>{image?.models?.join(", ") || "—"}</dd>
+              {image?.provider === "api" && <><dt>Disponibles</dt><dd>{image?.models?.join(", ") || "—"}</dd></>}
             </dl>
+            {image?.detail && <div className="hint" style={{ marginTop: 8 }}>{image.detail}</div>}
             {image?.error && <div className="small" style={{ color: "var(--err)", marginTop: 8 }}>{image.error}</div>}
             <div className="row" style={{ marginTop: 12 }}><button className="btn sm" onClick={() => setState({ view: "settings" })}>Configurer</button></div>
           </div>

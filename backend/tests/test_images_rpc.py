@@ -60,6 +60,7 @@ async def test_image_generation_saved_in_project_with_cost(app, env, fake_api):
     with pytest.raises(ImageServiceError):
         await app.images.generate(p, "un logo")
     app.db.set_setting("image.base_url", fake_api)
+    app.db.set_setting("image.provider", "api")  # fournisseur par défaut : Codex ; ici, la clé d'API
     app.image_set_key("sk-test")
     st = await app.images.status()
     assert st["state"] == "ready" and st["models"] == ["gpt-image-2"]

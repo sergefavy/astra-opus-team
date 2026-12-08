@@ -124,6 +124,21 @@ elif "verdict" in props:
 else:
     out = None
 
+if "image_gen" in prompt:
+    # Outil image_gen : présent seulement avec FAKE_IMAGE=1 (comme sur une offre payante), absent sinon (offre gratuite).
+    if os.environ.get("FAKE_IMAGE"):
+        import base64
+        img_dir = os.path.join(os.environ["CODEX_HOME"], "generated_images", thread)
+        os.makedirs(img_dir, exist_ok=True)
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+        open(os.path.join(img_dir, f"exec-{uuid.uuid4()}.png"), "wb").write(png)
+        out_text = "Image générée."
+    else:
+        out_text = "IMAGE_TOOL_UNAVAILABLE"
+    emit({"type": "item.completed", "item": {"id": "item_3", "type": "agent_message", "text": out_text}})
+    emit({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 20, "reasoning_output_tokens": 5}})
+    sys.exit(0)
+
 text = json.dumps(out) if out is not None else f"Réponse simulée de GPT à : {prompt.strip().splitlines()[-1][:80]}"
 emit({"type": "item.completed", "item": {"id": "item_3", "type": "agent_message", "text": text}})
 emit({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 20, "reasoning_output_tokens": 5}})

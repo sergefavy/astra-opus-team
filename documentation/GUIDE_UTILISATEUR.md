@@ -52,6 +52,32 @@ La page **Équipe d'agents** affiche l'état du quota de Codex (pourcentage util
 Une mission qui atteint le quota s'arrête (« Quota … épuisé ») sans nouvelle tentative ; **Reprendre** la relance au
 même endroit une fois le quota rétabli.
 
+### Choix des modèles (économie de jetons)
+
+Par défaut, l'application choisit **pour chaque appel** le modèle et l'effort les plus économes qui suffisent
+(Paramètres → **Choix automatique des modèles**) :
+
+| Appel | Modèle par défaut | Effort |
+|---|---|---|
+| GPT — discussion | le plus léger du compte (Luna) | low |
+| GPT — plan d'architecture | le plus fort du compte (Astra si votre offre l'a) | high |
+| GPT — revue du travail | le plus fort du compte | medium |
+| GPT — génération d'image | le plus fort du compte | low |
+| Claude — discussion | Sonnet | low |
+| Claude — tâche facile / moyenne / difficile / critique | Haiku / Sonnet / Opus / Opus | low / medium / high / xhigh |
+| Claude — rapport final | Haiku | low |
+
+Dans son plan, GPT donne une **difficulté** à chaque tâche (facile, moyenne, difficile, critique) : c'est elle qui
+choisit le modèle de Claude. Chaque ligne se change dans la table (bouton **Défaut** pour revenir). Le modèle et
+l'effort utilisés s'affichent sous chaque réponse.
+
+- **Tous les modèles** : la liste GPT est lue sur votre compte (modèles masqués compris) ; **Autre…** accepte un nom
+  qui n'y figure pas (ex. `gpt-6-astra` sur une offre qui le propose). Claude : Haiku, Sonnet, Opus, Fable.
+- **Repli automatique** : si votre compte refuse un modèle (offre insuffisante, crédits payants exigés), l'appel est
+  relancé une fois avec le modèle disponible juste en dessous, et la réponse l'indique.
+- **Fable** n'est jamais choisi d'office : selon l'offre, il consomme des crédits d'usage payants.
+- Décochez le choix automatique pour revenir à un modèle fixe par agent (champs « Modèle fixe »).
+
 ## 4. Lancer une mission
 
 Mode **Mission**, décrivez l'objectif, **Lancer la mission**. La carte de mission montre les étapes
@@ -83,6 +109,13 @@ Chaque message structuré (plan, demande, rapport, revue) a un bouton **JSON** p
 **Studio d'images** : choisissez le projet, décrivez l'image, **Générer**. Ajoutez des images de référence pour
 **Modifier**. Les fichiers vont dans `assets/images/` du projet. L'historique garde le prompt, le modèle, les jetons et
 le coût estimé.
+
+Deux fournisseurs (Paramètres → **GPT Image**) :
+
+- **Codex (par défaut)** : l'outil intégré `image_gen` de Codex, avec votre connexion ChatGPT, sans clé ni coût en
+  plus de l'abonnement. Il faut une offre ChatGPT payante (Plus, Pro…) : l'offre gratuite ne propose pas l'outil, et
+  l'application le dit clairement si Codex ne produit pas d'image.
+- **Clé d'API OpenAI** : l'API Images, avec une clé rangée dans le trousseau, un budget mensuel et les tarifs.
 
 ## 7. Historique et audit
 

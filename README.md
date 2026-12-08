@@ -31,7 +31,11 @@ Vous ──► GPT analyse ──► tâches (DEVELOPMENT_REQUEST) ──► Cla
 - Projets indépendants : nouveau dépôt ou dépôt existant, branche par mission, checkpoint après chaque tâche,
   restauration non destructive, comparaison, historique, fusion contrôlée.
 - Mémoire persistante par projet, mémoire globale des préférences, fichier `ASTRA_OPUS.md` partagé dans chaque dépôt.
-- Studio d'images : génération, édition à partir d'images de référence, historique, export, suivi des jetons et du budget.
+- Choix de chaque modèle (catalogue GPT du compte, Luna → Astra ; Claude Haiku → Fable) et **routage automatique** :
+  chaque appel prend le modèle et l'effort les plus économes qui suffisent, selon la difficulté donnée par GPT ;
+  repli automatique si le compte refuse un modèle ; modèle affiché sous chaque réponse.
+- Studio d'images : génération par l'outil `image_gen` de Codex (abonnement ChatGPT payant) ou par l'API OpenAI
+  (clé dédiée) ; édition à partir d'images de référence, historique, export, suivi des jetons et du budget.
 - Sécurité : un seul agent écrivain par projet, dossiers système refusés, autorisation explicite pour les fusions
   protégées, la publication distante, l'écriture par GPT et le dépassement de budget ; journal d'audit ; sauvegardes.
 
@@ -86,7 +90,7 @@ npm run dev:web          # http://127.0.0.1:1420
 Tests :
 
 ```bash
-npm run test:backend     # 66 tests, CLI simulées, aucun compte requis
+npm run test:backend     # 87 tests, CLI simulées, aucun compte requis
 ```
 
 ```bash
