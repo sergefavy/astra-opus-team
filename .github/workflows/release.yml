@@ -6,6 +6,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag existant à (re)construire et publier, ex. v0.2.0"
+        required: true
 
 permissions:
   contents: write
@@ -32,6 +36,8 @@ jobs:
             bundles: nsis,msi
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -73,7 +79,14 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        shell: bash
+        # Secrets absents = variables vides : Tauri tenterait quand même d'importer un certificat vide.
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+            echo "Pas de certificat : installateurs NON signés."
+          fi
+          npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
       - name: Installateurs de la plateforme
         uses: actions/upload-artifact@v4
@@ -107,5 +120,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           draft: false
+          tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
           files: dist/*
