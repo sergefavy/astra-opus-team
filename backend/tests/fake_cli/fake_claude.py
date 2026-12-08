@@ -4,7 +4,7 @@
 Reproduit le format réel de `claude -p --output-format stream-json --verbose
 --include-partial-messages` (voir fixtures/claude_stream_real.jsonl).
 Variables : FAKE_LOGGED_OUT=1, FAKE_OLD=1, FAKE_SLOW=secondes, FAKE_UNSTRUCTURED=1,
-FAKE_STATE_DIR, FAKE_QUOTA=1 (limite d'usage de l'abonnement atteinte).
+FAKE_STATE_DIR, FAKE_QUOTA=1 (limite d'usage de l'abonnement atteinte), FAKE_CREDIT_MODELS=fable (modèle soumis à crédits).
 """
 import json
 import os
@@ -50,6 +50,13 @@ if slow:
 if os.environ.get("FAKE_QUOTA"):
     emit({"type": "result", "subtype": "success", "is_error": True, "result": "Claude AI usage limit reached|1796738972",
           "session_id": session, "usage": {}, "total_cost_usd": 0})
+    sys.exit(1)
+
+model = args[args.index("--model") + 1] if "--model" in args else None
+if model and model in (os.environ.get("FAKE_CREDIT_MODELS") or "").split(","):
+    # Refus réel observé (déc. 2026) pour Fable sur un abonnement sans crédits d'usage.
+    emit({"type": "result", "subtype": "success", "is_error": True, "session_id": session, "usage": {}, "total_cost_usd": 0,
+          "result": f"{model} requires usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage, to continue."})
     sys.exit(1)
 
 schema = json.loads(args[args.index("--json-schema") + 1]) if "--json-schema" in args else {}

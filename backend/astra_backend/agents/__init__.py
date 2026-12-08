@@ -15,6 +15,7 @@ from ..cli_adapters.codex import read_codex_quota
 from ..config import data_dir
 from ..database import Database, new_id
 from ..events import EventBus
+from ..routing import CLAUDE_EFFORTS, CLAUDE_MODELS, Router, gpt_catalog, is_model_unavailable
 
 ROLES = {
     "GPT_CODEX": {"name": "GPT", "title": "Strategic Thinker / System Architect", "tool": "Codex CLI"},
@@ -35,6 +36,7 @@ class RunContext:
     mission_id: str | None = None
     task_id: str | None = None
     purpose: str = "chat"
+    difficulty: str | None = None  # LOW, MEDIUM, HIGH, CRITICAL : choisit le modèle de développement
 
 
 class AgentTeam:
@@ -46,6 +48,8 @@ class AgentTeam:
         self._logins: dict[str, Any] = {}
         self._quota_hits: dict[str, dict[str, Any]] = {}  # dernier refus pour limite d'usage, par agent
         self.closing = False
+        self.router = Router(db)
+        self._catalog: tuple[float, list[dict[str, Any]]] | None = None  # catalogue GPT, mis en cache 10 min
 
     # -- adaptateurs (reconstruits à chaque appel : les paramètres peuvent changer)
     def adapter(self, agent: str) -> CliAdapter:
@@ -99,25 +103,34 @@ class AgentTeam:
             out["message"], out["hit_at"] = hit["message"], hit["at"]
         return out
 
-    async def models(self, agent: str) -> list[str]:
-        """Modèles réellement proposés par l'outil installé (jamais une liste inventée)."""
-        exe = self.adapter(agent).resolve_executable()
-        if not exe:
-            return []
-        if agent == "GPT_CODEX":
+    async def gpt_catalog(self, refresh: bool = False) -> list[dict[str, Any]]:
+        """Modèles GPT que ce compte propose, lus sur Codex (jamais une liste inventée)."""
+        if not refresh and self._catalog and time.time() - self._catalog[0] < 600:
+            return self._catalog[1]
+        exe = self._codex.resolve_executable()
+        items: list[Any] = []
+        if exe:
             from ..cli_adapters.base import run_capture
             import json
             code, out, _ = await run_capture([exe, "debug", "models"], timeout_s=30)
-            if code != 0:
-                return []
-            try:
-                data = json.loads(out)
-            except ValueError:
-                return []
-            items = data.get("models", data) if isinstance(data, dict) else data
-            return [m.get("slug") for m in items if isinstance(m, dict) and m.get("visibility") == "list" and m.get("slug")]
-        # Claude Code accepte des alias officiels documentés par `claude --help`.
-        return ["opus", "sonnet", "haiku"]
+            if code == 0:
+                try:
+                    data = json.loads(out)
+                    items = data.get("models", data) if isinstance(data, dict) else data
+                except ValueError:
+                    items = []
+        catalog = gpt_catalog(items if isinstance(items, list) else [])
+        self._catalog = (time.time(), catalog)
+        return catalog
+
+    async def models(self, agent: str) -> list[dict[str, Any]]:
+        """Modèles proposés, avec leurs efforts. GPT : catalogue du compte ; Claude : alias officiels de Claude Code."""
+        if agent == "GPT_CODEX":
+            catalog = await self.gpt_catalog(refresh=True)
+        else:
+            catalog = [{**m, "efforts": CLAUDE_EFFORTS, "default_effort": None, "hidden": False} for m in CLAUDE_MODELS]
+        gone = self.router.unavailable.get(agent, set())
+        return [{**m, "unavailable": m["id"] in gone} for m in catalog]
 
     # -- connexion officielle -----------------------------------------------
     async def login(self, agent: str) -> dict[str, Any]:
@@ -164,9 +177,32 @@ class AgentTeam:
     async def run(self, agent: str, req: RunRequest, ctx: RunContext) -> tuple[str, RunResult]:
         if self.closing:
             raise RuntimeError("Application en cours de fermeture : aucun agent n'est lancé.")
-        adapter = self.adapter(agent)
+        catalog = await self.gpt_catalog() if agent == "GPT_CODEX" else []
+        route = None
+        if not req.model:
+            route = self.router.pick(agent, ctx.purpose, req.mode, ctx.difficulty, catalog)
+            if route:
+                req.model, req.effort = route["model"], req.effort or route["effort"]
         req.model = req.model or self.model_for(agent)
         req.effort = req.effort or self.effort_for(agent)
+        run_id, result = await self._run_once(agent, req, ctx)
+        if not result.ok and not result.quota_reached and not result.cancelled and req.model \
+                and is_model_unavailable(f"{result.error or ''} {result.text or ''}"):
+            # Modèle refusé par le compte (absent de l'offre, crédits payants exigés) : on retient le refus
+            # et on relance une fois avec le modèle disponible juste en dessous.
+            refused = req.model
+            self.router.unavailable[agent].add(refused)
+            lower = self.router.lower(agent, refused, catalog)
+            if lower:
+                req.model = lower
+                req.effort = self.router.fit_effort(lower, req.effort, catalog)
+                run_id, result = await self._run_once(agent, req, ctx)
+                result.fallback_from = refused
+        result.model, result.effort, result.route = req.model, req.effort, route and route["route"]
+        return run_id, result
+
+    async def _run_once(self, agent: str, req: RunRequest, ctx: RunContext) -> tuple[str, RunResult]:
+        adapter = self.adapter(agent)
         run_id = new_id("run_")
         workdir = data_dir() / "runs" / run_id
         exe = adapter.resolve_executable() or adapter.executable_names[0]
@@ -175,8 +211,10 @@ class AgentTeam:
         self.db.insert("runs", {"id": run_id, "conversation_id": ctx.conversation_id, "project_id": ctx.project_id,
                                 "mission_id": ctx.mission_id, "task_id": ctx.task_id, "agent": agent, "purpose": ctx.purpose,
                                 "status": "running", "argv": _redact(argv), "session_id": req.resume_session,
+                                "model": req.model, "effort": req.effort,
                                 "usage": {}, "started_at": time.time()})
-        info = {"run_id": run_id, "agent": agent, "purpose": ctx.purpose, "conversation_id": ctx.conversation_id,
+        info = {"run_id": run_id, "agent": agent, "purpose": ctx.purpose, "model": req.model, "effort": req.effort,
+                "conversation_id": ctx.conversation_id,
                 "project_id": ctx.project_id, "mission_id": ctx.mission_id, "task_id": ctx.task_id, "started_at": time.time()}
         self._active[run_id] = info
         self._adapters_by_run[run_id] = adapter

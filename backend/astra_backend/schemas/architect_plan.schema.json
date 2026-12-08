@@ -17,14 +17,15 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["title", "objective", "context", "requirements", "acceptance_criteria", "priority"],
+        "required": ["title", "objective", "context", "requirements", "acceptance_criteria", "priority", "difficulty"],
         "properties": {
           "title": {"type": "string"},
           "objective": {"type": "string"},
           "context": {"type": "string"},
           "requirements": {"type": "array", "items": {"type": "string"}},
           "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
-          "priority": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]}
+          "priority": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]},
+          "difficulty": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"], "description": "Difficulté technique, elle choisit le modèle du développeur : LOW simple ou mécanique, MEDIUM courant, HIGH conception ou débogage délicat, CRITICAL architecture, sécurité ou risque élevé."}
         }
       }
     }

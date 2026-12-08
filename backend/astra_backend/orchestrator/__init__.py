@@ -29,6 +29,7 @@ from ..events import EventBus
 from ..git_manager import GitError
 from ..memory import Memory, read_context_file, write_context_file
 from ..project_manager import ProjectManager
+from ..routing import DIFFICULTIES
 from ..security import Approvals, ProjectLocks, SecurityError, ensure_inside
 from . import prompts
 
@@ -158,7 +159,7 @@ class Orchestrator:
                              payload={"agent": agent, "resets_at": quota.get("resets_at"), "context": handoff, "error": res.error})
             return None
         if res.ok:
-            payload: dict[str, Any] = {"usage": res.usage}
+            payload: dict[str, Any] = {"usage": res.usage, **_model_info(res)}
             if develop and project and base:
                 payload["changes"] = self.projects.repo(project["id"]).changed_files_since(base)
             self.add_message(conv["id"], "agent", res.text or "(réponse vide)", agent=agent, run_id=run_id, payload=payload)
@@ -454,6 +455,7 @@ class Orchestrator:
         for i, t in enumerate(items, start=1):
             task_id = f"TASK-{seq0 + i:03d}"
             request = {"task_id": task_id, "from": "GPT_CODEX", "to": "CLAUDE_CODE", "type": kind, "priority": t.get("priority", "MEDIUM"),
+                       "difficulty": t.get("difficulty") if t.get("difficulty") in DIFFICULTIES else "MEDIUM",
                        "project": project["id"], "objective": t["objective"], "context": t.get("context", ""),
                        "requirements": t.get("requirements", []), "acceptance_criteria": t.get("acceptance_criteria") or ["Travail vérifié par GPT"]}
             validate("development_request", request)
@@ -477,7 +479,8 @@ class Orchestrator:
             req = RunRequest(prompt=prompts.development_prompt(req_payload, plan_summary[:6000], self._context(project), project.get("test_command") or ""),
                              cwd=Path(project["path"]), mode="develop", output_schema=cli_schema("development_report"),
                              allowed_tools=self._claude_tools(project), system_append=prompts.CLAUDE_ROLE)
-            run_id, res = await self.team.run("CLAUDE_CODE", req, RunContext(m["conversation_id"], project["id"], m["id"], task["id"], "develop"))
+            run_id, res = await self.team.run("CLAUDE_CODE", req, RunContext(m["conversation_id"], project["id"], m["id"], task["id"], "develop",
+                                                                difficulty=req_payload.get("difficulty")))
             if res.cancelled or m["id"] in self._cancel_flags:
                 self._task(task["id"], status="PENDING")
                 raise MissionCancelled()
@@ -499,7 +502,7 @@ class Orchestrator:
             status = {"COMPLETED": "DONE", "PARTIAL": "DONE"}.get(report["status"], "FAILED")
             self._task(task["id"], status=status, report=report, verification=verification)
             self.add_message(m["conversation_id"], "agent", report["report"][:4000] or "(rapport vide)", agent="CLAUDE_CODE",
-                             kind="dev_report", payload={"report": report, "verification": verification}, run_id=run_id, mission_id=m["id"])
+                             kind="dev_report", payload={"report": report, "verification": verification, **_model_info(res)}, run_id=run_id, mission_id=m["id"])
             for issue in report["design_issues"]:
                 self.memory.add(project["id"], "issue", f"[{req_payload['task_id']}] {issue}")
             if not res.ok and not res.structured:
@@ -567,7 +570,8 @@ class Orchestrator:
             return
         if not review["correction_tasks"]:
             review["correction_tasks"] = [{"title": "Corrections demandées par GPT", "objective": "; ".join(review["issues"])[:2000] or review["summary"],
-                                           "context": review["summary"], "requirements": review["issues"], "acceptance_criteria": ["Problèmes signalés corrigés"], "priority": "HIGH"}]
+                                           "context": review["summary"], "requirements": review["issues"], "acceptance_criteria": ["Problèmes signalés corrigés"], "priority": "HIGH",
+                                           "difficulty": "MEDIUM"}]
         if m["cycle"] >= m["max_cycles"]:
             self._set(m["id"], state="ESCALATED", error=f"Limite de {m['max_cycles']} cycles de correction atteinte.")
             self._status(m["id"], f"Escalade : GPT demande encore des corrections après {m['max_cycles']} cycles. "
@@ -726,6 +730,12 @@ def _chat_sandbox(conversation_id: str) -> Path:
     path = data_dir() / "chat-sandbox" / conversation_id
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _model_info(res: Any) -> dict[str, Any]:
+    """Modèle et effort réellement utilisés, affichés sous le message (et le repli éventuel)."""
+    info = {k: getattr(res, k, None) for k in ("model", "effort", "route", "fallback_from")}
+    return {k: v for k, v in info.items() if v}
 
 
 def _agent_name(agent: str) -> str:

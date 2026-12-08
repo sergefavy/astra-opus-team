@@ -17,6 +17,13 @@ from typing import Any
 from ..base import AgentStatus, CliAdapter, NormEvent, RunRequest, run_capture, summarize
 
 
+# Exécutables de Codex qui acceptent `--disable <FEATURE>` (relevé dans `codex exec --help`).
+_LEAN_OK: dict[str, bool] = {}
+# Fonctions coupées à chaque appel : leurs consignes pèsent ~15 % du contexte (mesuré : 81 700 → 69 400 caractères
+# pour les plugins, −3 200 pour les apps) et l'équipe ne s'en sert pas. La génération d'images reste active.
+LEAN_DISABLE = ("plugins", "apps")
+
+
 class CodexAdapter(CliAdapter):
     agent = "GPT_CODEX"
     display_name = "Codex CLI"
@@ -39,6 +46,12 @@ class CodexAdapter(CliAdapter):
         if st.logged_in:
             st.auth_method = "ChatGPT" if "chatgpt" in text.lower() else ("Clé API" if "api key" in text.lower() else "inconnu")
         st.auth_detail = last[:200] or None
+
+    async def _missing_features(self, exe: str) -> list[str]:
+        missing = await super()._missing_features(exe)
+        _, out, err = await run_capture([exe, "exec", "--help"])
+        _LEAN_OK[exe] = "--disable" in out + err
+        return missing
 
     def login_argv(self, exe: str) -> list[str]:
         # Flux officiel : ouvre le navigateur sur la page de connexion ChatGPT.
@@ -67,6 +80,9 @@ class CodexAdapter(CliAdapter):
             "-c", f'sandbox_mode="{self.sandbox_for(req.mode)}"',
             "-c", 'approval_policy="never"',
         ]
+        if _LEAN_OK.get(exe):
+            for feature in LEAN_DISABLE:
+                argv += ["--disable", feature]
         if req.model:
             argv += ["-m", req.model]
         if req.effort:

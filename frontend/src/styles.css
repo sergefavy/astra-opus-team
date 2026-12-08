@@ -309,3 +309,11 @@ html.palette .sidebar-top { padding-top: 14px; }
 .toast.error { border-left-color: var(--err); }
 .boot { height: 100%; display: grid; place-items: center; text-align: center; padding: 30px; }
 .boot img { width: 64px; height: 64px; border-radius: 16px; }
+
+/* Table de routage des modèles (Paramètres). */
+table.routing { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+table.routing th { text-align: left; font-weight: 500; color: var(--text-3); font-size: 12px; padding: 4px 6px; }
+table.routing td { padding: 4px 6px; vertical-align: middle; }
+table.routing td:first-child { white-space: nowrap; }
+table.routing .select { width: 100%; min-width: 0; }
+.model-tag { font-size: 11px; color: var(--text-3); font-family: var(--mono, ui-monospace, monospace); }

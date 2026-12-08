@@ -95,6 +95,10 @@ class RunResult:
     stderr_tail: str = ""
     events: int = 0
     quota_reached: bool = False  # limite d'usage de l'abonnement atteinte
+    model: str | None = None  # modèle et effort réellement demandés (routage compris)
+    effort: str | None = None
+    route: str | None = None
+    fallback_from: str | None = None  # modèle refusé par le compte, remplacé par `model`
 
 
 # Messages de limite d'usage des abonnements (Codex, Claude Code), testés seulement sur les échecs.

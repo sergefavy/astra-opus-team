@@ -11,6 +11,7 @@
     "to": {"enum": ["GPT_CODEX", "CLAUDE_CODE", "GPT_IMAGE"]},
     "type": {"enum": ["DEVELOPMENT_REQUEST", "CORRECTION_REQUEST", "IMAGE_REQUEST", "REPORT_REQUEST"]},
     "priority": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]},
+    "difficulty": {"enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]},
     "project": {"type": "string", "minLength": 1},
     "objective": {"type": "string", "minLength": 1},
     "context": {"type": "string"},

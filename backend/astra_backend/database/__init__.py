@@ -95,7 +95,7 @@ class Database:
 
     def _migrate(self) -> None:
         """Colonnes ajoutées après la première version : ajoutées aux bases existantes, jamais supprimées."""
-        added = {"missions": {"merged_sha": "TEXT"}}
+        added = {"missions": {"merged_sha": "TEXT"}, "runs": {"model": "TEXT", "effort": "TEXT"}}
         for table, cols in added.items():
             have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
             for col, typ in cols.items():

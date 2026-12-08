@@ -70,6 +70,10 @@ Objectif de l'utilisateur :
 4. Décompose le travail en tâches de développement ordonnées, chacune réalisable par Claude
    en une passe, avec des critères d'acceptation vérifiables (compilation, tests, fichiers).
    Préfère 1 à 6 tâches.
+5. Donne à chaque tâche une `difficulty` honnête : elle choisit le modèle de Claude, du plus économe
+   au plus puissant. LOW : simple ou mécanique (renommage, texte, configuration) ; MEDIUM : développement
+   courant ; HIGH : conception, algorithme ou débogage délicat ; CRITICAL : architecture, sécurité, données
+   ou risque élevé. Ne surestime pas : chaque niveau au-dessus coûte nettement plus.
 
 Réponds uniquement avec l'objet JSON demandé par le schéma de sortie."""
 
@@ -127,7 +131,8 @@ face aux déclarations de Claude.
 
 Inspecte le code dans le dépôt (lecture seule). Vérifie les critères d'acceptation.
 - Si tout est satisfaisant : verdict APPROVED et `correction_tasks` vide.
-- Sinon : verdict CHANGES_REQUESTED et des tâches de correction précises pour Claude.
+- Sinon : verdict CHANGES_REQUESTED et des tâches de correction précises pour Claude, chacune avec
+  sa `difficulty` (LOW, MEDIUM, HIGH ou CRITICAL) : la plus basse qui suffit, elle choisit le modèle.
 Ne demande pas de corrections cosmétiques. Réponds uniquement avec l'objet JSON demandé."""
 
 

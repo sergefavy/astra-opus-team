@@ -153,3 +153,23 @@ export interface Approval {
 }
 
 export type View = "chat" | "team" | "history" | "settings" | "images";
+
+/** Modèle proposé par Codex (catalogue du compte) ou Claude Code (alias officiels). */
+export interface ModelOption {
+  id: string;
+  label: string;
+  description?: string;
+  efforts?: string[];
+  default_effort?: string | null;
+  hidden?: boolean;
+  unavailable?: boolean;
+  tier?: number;
+}
+
+export interface RoutingInfo {
+  auto: boolean;
+  table: Record<string, { model: string; effort: string }>;
+  defaults: Record<string, { model: string; effort: string }>;
+  labels: Record<string, string>;
+  unavailable: Record<string, string[]>;
+}

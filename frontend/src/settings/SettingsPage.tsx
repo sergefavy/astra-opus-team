@@ -2,20 +2,22 @@ import { useEffect, useState } from "react";
 import { call, pickDirectory } from "../lib/backend";
 import { act, applyTheme, refreshAgents, refreshSettings, useStore } from "../lib/store";
 import { Icon } from "../components/ui";
+import type { ModelOption } from "../lib/types";
+import { RoutingGroup, optionLabel } from "./Routing";
 
 export function SettingsPage() {
   const s = useStore((st) => st.settings);
   const info = useStore((st) => st.info);
   const agents = useStore((st) => st.agents);
   const image = useStore((st) => st.image);
-  const [codexModels, setCodexModels] = useState<string[]>([]);
-  const [claudeModels, setClaudeModels] = useState<string[]>([]);
+  const [codexModels, setCodexModels] = useState<ModelOption[]>([]);
+  const [claudeModels, setClaudeModels] = useState<ModelOption[]>([]);
   const [apiKey, setApiKey] = useState("");
   const [spend, setSpend] = useState<any>(null);
 
   useEffect(() => {
-    call<string[]>("agents.models", { agent: "GPT_CODEX" }).then(setCodexModels).catch(() => undefined);
-    call<string[]>("agents.models", { agent: "CLAUDE_CODE" }).then(setClaudeModels).catch(() => undefined);
+    call<ModelOption[]>("agents.models", { agent: "GPT_CODEX" }).then(setCodexModels).catch(() => undefined);
+    call<ModelOption[]>("agents.models", { agent: "CLAUDE_CODE" }).then(setClaudeModels).catch(() => undefined);
     call("images.spend").then(setSpend).catch(() => undefined);
   }, []);
 
@@ -37,14 +39,11 @@ export function SettingsPage() {
         <Group title="Connexion Codex (GPT)">
           <p className="hint">La connexion passe par le mécanisme officiel de Codex (compte ChatGPT). L'application ne lit ni ne stocke jamais vos identifiants. État : <b>{agents.GPT_CODEX?.state ?? "…"}</b>.</p>
           <div className="grid-2">
-            <Field label="Modèle">
-              <ModelSelect value={s["codex.model"]} options={codexModels} onChange={(v) => set("codex.model", v)} />
+            <Field label="Modèle fixe" hint={fixedHint(s, "Catalogue lu sur votre compte. « Autre… » pour un modèle qui n'y figure pas (ex. gpt-6-astra sur une offre qui le propose).")}>
+              <ModelSelect value={s["codex.model"]} options={codexModels} onChange={(v) => set("codex.model", v)} free />
             </Field>
             <Field label="Niveau de réflexion">
-              <select className="select" value={s["codex.effort"] ?? ""} onChange={(e) => set("codex.effort", e.target.value || null)}>
-                <option value="">Par défaut de la CLI</option>
-                {(efforts.GPT_CODEX ?? []).map((e: string) => <option key={e} value={e}>{e}</option>)}
-              </select>
+              <EffortSelect value={s["codex.effort"]} efforts={effortsOf(codexModels, s["codex.model"], efforts.GPT_CODEX)} onChange={(v) => set("codex.effort", v)} />
             </Field>
           </div>
           <Field label="Exécutable (facultatif)" hint="Laissez vide pour la détection automatique dans le PATH.">
@@ -59,19 +58,20 @@ export function SettingsPage() {
         <Group title="Connexion Claude Code (Claude)">
           <p className="hint">Session officielle de Claude Code. Les permissions restent celles de Claude Code : jamais de contournement. État : <b>{agents.CLAUDE_CODE?.state ?? "…"}</b>.</p>
           <div className="grid-2">
-            <Field label="Modèle" hint="Alias officiels ou nom complet du modèle.">
+            <Field label="Modèle fixe" hint={fixedHint(s, "Alias officiels de Claude Code, ou « Autre… » pour un nom complet.")}>
               <ModelSelect value={s["claude.model"]} options={claudeModels} onChange={(v) => set("claude.model", v)} free />
             </Field>
             <Field label="Niveau de réflexion">
-              <select className="select" value={s["claude.effort"] ?? ""} onChange={(e) => set("claude.effort", e.target.value || null)}>
-                <option value="">Par défaut de la CLI</option>
-                {(efforts.CLAUDE_CODE ?? []).map((e: string) => <option key={e} value={e}>{e}</option>)}
-              </select>
+              <EffortSelect value={s["claude.effort"]} efforts={effortsOf(claudeModels, s["claude.model"], efforts.CLAUDE_CODE)} onChange={(v) => set("claude.effort", v)} />
             </Field>
           </div>
           <Field label="Exécutable (facultatif)">
             <PathInput value={s["claude.executable"]} onSave={(v) => set("claude.executable", v)} />
           </Field>
+        </Group>
+
+        <Group title="Choix automatique des modèles">
+          <RoutingGroup gpt={codexModels} claude={claudeModels} />
         </Group>
 
         <Group title="GPT Image">
@@ -160,17 +160,39 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return <div className="field"><label>{label}</label>{children}{hint && <span className="hint">{hint}</span>}</div>;
 }
 
-function ModelSelect({ value, options, onChange, free }: { value?: string; options: string[]; onChange: (v: string | null) => void; free?: boolean }) {
+function ModelSelect({ value, options, onChange, free }: { value?: string; options: (string | ModelOption)[]; onChange: (v: string | null) => void; free?: boolean }) {
   const [custom, setCustom] = useState(false);
-  const list = value && !options.includes(value) ? [value, ...options] : options;
+  const opts: ModelOption[] = options.map((o) => (typeof o === "string" ? { id: o, label: o } : o));
+  const list = value && !opts.some((o) => o.id === value) ? [{ id: value, label: value }, ...opts] : opts;
+  const current = list.find((o) => o.id === value);
   if (custom) return <PathInput value={value} onSave={(v) => { onChange(v || null); setCustom(false); }} />;
   return (
-    <select className="select" value={value ?? ""} onChange={(e) => (e.target.value === "__custom" ? setCustom(true) : onChange(e.target.value || null))}>
+    <select className="select" value={value ?? ""} title={current?.description} onChange={(e) => (e.target.value === "__custom" ? setCustom(true) : onChange(e.target.value || null))}>
       <option value="">Par défaut de la CLI</option>
-      {list.map((m) => <option key={m} value={m}>{m}</option>)}
+      {list.map((m) => <option key={m.id} value={m.id} title={m.description}>{optionLabel(m)}</option>)}
       {free && <option value="__custom">Autre…</option>}
     </select>
   );
+}
+
+function EffortSelect({ value, efforts, onChange }: { value?: string; efforts: string[]; onChange: (v: string | null) => void }) {
+  return (
+    <select className="select" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">Par défaut de la CLI</option>
+      {value && !efforts.includes(value) && <option value={value}>{value}</option>}
+      {efforts.map((e) => <option key={e} value={e}>{e}</option>)}
+    </select>
+  );
+}
+
+/** Efforts acceptés par le modèle choisi (catalogue Codex), sinon la liste générale. */
+function effortsOf(models: ModelOption[], model: string | undefined, fallback: string[] = []): string[] {
+  const m = models.find((x) => x.id === model);
+  return m?.efforts?.length ? m.efforts : fallback;
+}
+
+function fixedHint(s: Record<string, any>, base: string): string {
+  return s["routing.auto"] === false ? base : `${base} Utilisé seulement si le choix automatique est désactivé.`;
 }
 
 function PathInput({ value, onSave }: { value?: string; onSave: (v: string) => void }) {

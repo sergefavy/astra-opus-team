@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, copyText, isTauri, openChatGPT } from "../lib/backend";
 import { toast } from "../lib/store";
+import { modelLine } from "../lib/models";
 import type { LiveRun, Message } from "../lib/types";
 import { AGENTS, Avatar, Icon, List, Markdown, time } from "../components/ui";
 
@@ -118,6 +119,7 @@ function Body({ m }: { m: Message }) {
           {r.problems?.length > 0 && <><h4>Problèmes</h4><List items={r.problems} /></>}
           {r.design_issues?.length > 0 && <><h4>Problèmes de conception signalés à GPT</h4><List items={r.design_issues} /></>}
           {v?.checkpoint && <div className="muted small" style={{ marginTop: 8 }}>Checkpoint <code>{v.checkpoint.tag}</code></div>}
+          <ModelTag p={p} />
         </Structured>
       );
     }
@@ -147,9 +149,15 @@ function Body({ m }: { m: Message }) {
             </div>
           )}
           {p?.usage && <Usage u={p.usage} />}
+          <ModelTag p={p} />
         </>
       );
   }
+}
+
+function ModelTag({ p }: { p: any }) {
+  const line = modelLine(p);
+  return line ? <div className="model-tag" style={{ marginTop: 4 }}>{line}</div> : null;
 }
 
 function Usage({ u }: { u: any }) {

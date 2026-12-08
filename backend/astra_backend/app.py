@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import platform
+import re
 import sys
 import time
 from pathlib import Path
@@ -21,6 +22,7 @@ from .image_service import GPTImageAdapter, ImageServiceError
 from .memory import CATEGORIES, GLOBAL_SCOPE, Memory
 from .orchestrator import Orchestrator, run_test_command
 from .project_manager import ProjectManager
+from .routing import DEFAULT_ROUTES, ROUTE_LABELS
 from .security import Approvals, ProjectLocks, Secrets, SecurityError, ensure_inside
 
 # Paramètres modifiables depuis l'interface (liste blanche).
@@ -30,6 +32,7 @@ SETTINGS_KEYS = {
     "image.model", "image.size", "image.quality", "image.prices", "image.monthly_budget_usd", "image.base_url",
     "git.default_branch", "git.protected_branches", "git.allow_push",
     "workflow.max_cycles", "workspace.projects_dir", "security.allowed_roots", "ui.theme",
+    "routing.auto", "routing.table", "image.provider",
 }
 # Réglages qui peuvent affaiblir la sécurité : chaque modification passe par une autorisation explicite.
 SENSITIVE_SETTINGS = {
@@ -37,6 +40,26 @@ SENSITIVE_SETTINGS = {
     "image.base_url", "image.monthly_budget_usd", "image.prices",
 }
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+_MODEL_NAME = re.compile(r"^[@A-Za-z0-9][\w.:@\[\]-]{0,99}$")
+
+
+def _clean_routing_table(value: Any) -> dict[str, dict[str, str]]:
+    """Ne garde que les routes connues, des noms de modèle sans espace ni tiret initial, des efforts connus."""
+    if not isinstance(value, dict):
+        raise RpcError("invalid", "Table de routage invalide.")
+    out: dict[str, dict[str, str]] = {}
+    for key, row in value.items():
+        if key not in DEFAULT_ROUTES or not isinstance(row, dict):
+            raise RpcError("invalid", f"Route inconnue : {key}")
+        model, effort = str(row.get("model") or ""), str(row.get("effort") or "")
+        if model and not _MODEL_NAME.match(model):
+            raise RpcError("invalid", f"Nom de modèle invalide : {model}")
+        if effort and effort not in set(EFFORTS["GPT_CODEX"]) | set(EFFORTS["CLAUDE_CODE"]):
+            raise RpcError("invalid", f"Effort inconnu : {effort}")
+        out[key] = {"model": model, "effort": effort}
+    return out
 
 
 class RpcError(Exception):
@@ -128,6 +151,7 @@ class App:
             # équipe
             "agents.status": t.statuses,
             "agents.models": t.models,
+            "routing.info": self.routing_info,
             "agents.login": t.login,
             "agents.cancel_login": t.cancel_login,
             "agents.logout": t.logout,
@@ -199,6 +223,12 @@ class App:
                 "machine": platform.machine(), "data_dir": str(data_dir()), "default_projects_dir": str(default_projects_dir()),
                 "roles": ROLES, "efforts": EFFORTS, "memory_scope_global": GLOBAL_SCOPE}
 
+    def routing_info(self) -> dict[str, Any]:
+        """Table de routage : route → modèle et effort (défauts, valeurs en vigueur, libellés)."""
+        r = self.team.router
+        return {"auto": r.auto(), "table": r.table(), "defaults": DEFAULT_ROUTES, "labels": ROUTE_LABELS,
+                "unavailable": {a: sorted(m) for a, m in r.unavailable.items()}}
+
     def settings_get(self) -> dict[str, Any]:
         s = self.db.all_settings()
         s.setdefault("workspace.projects_dir", str(default_projects_dir()))
@@ -206,6 +236,8 @@ class App:
         s.setdefault("git.protected_branches", ["main", "master"])
         s.setdefault("git.default_branch", "main")
         s.setdefault("ui.theme", "system")
+        s.setdefault("routing.auto", True)
+        s.setdefault("image.provider", "codex")
         s["image.configured"] = self.images.configured()
         return s
 
@@ -214,6 +246,10 @@ class App:
             raise RpcError("forbidden", f"Paramètre non modifiable : {key}")
         if key == "workflow.max_cycles":
             value = max(0, min(int(value), 10))
+        if key == "routing.table":
+            value = _clean_routing_table(value)
+        if key == "image.provider" and value not in ("codex", "api"):
+            raise RpcError("invalid", "Fournisseur d'images inconnu (codex ou api).")
         if key == "codex.allow_write" and value:
             raise RpcError("forbidden", "Utilisez l'autorisation explicite pour donner l'écriture à GPT.")
         if key == "image.base_url" and value:

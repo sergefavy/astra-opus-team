@@ -4,7 +4,8 @@
 Reproduit le format JSONL réel de `codex exec --json` (voir fixtures/codex_exec_real.jsonl).
 Variables : FAKE_STATE_DIR (compteurs), FAKE_REVIEW_VERDICTS (ex. "CHANGES_REQUESTED,APPROVED"),
 FAKE_LOGGED_OUT=1, FAKE_OLD=1 (sans --output-schema), FAKE_SLOW=secondes, FAKE_FAIL=1,
-FAKE_QUOTA=1 (limite d'usage atteinte ; texte du message non vérifié contre un vrai quota).
+FAKE_QUOTA=1 (limite d'usage atteinte ; texte du message non vérifié contre un vrai quota),
+FAKE_UNSUPPORTED_MODELS=a,b (refus réel observé : « The 'x' model is not supported… »), FAKE_DIFFICULTY.
 """
 import json
 import os
@@ -40,10 +41,15 @@ if args[:1] in (["login"], ["logout"]):
     print("Simulated " + args[0])
     sys.exit(0)
 if args[:2] == ["debug", "models"]:
-    print(json.dumps({"models": [{"slug": "fake-model", "visibility": "list"}, {"slug": "hidden", "visibility": "hide"}]}))
+    lv = [{"effort": e, "description": e} for e in ("low", "medium", "high", "xhigh")]
+    print(json.dumps({"models": [
+        {"slug": "gpt-9-luna", "display_name": "GPT-9-Luna", "description": "Rapide.", "visibility": "list", "supported_reasoning_levels": lv, "default_reasoning_level": "medium"},
+        {"slug": "gpt-9-astra", "display_name": "GPT-9-Astra", "description": "Le plus fort.", "visibility": "list", "supported_reasoning_levels": lv, "default_reasoning_level": "high"},
+        {"slug": "gpt-8-terra", "display_name": "GPT-8-Terra", "description": "Ancien.", "visibility": "hide", "supported_reasoning_levels": lv[:2], "default_reasoning_level": "medium"},
+        {"slug": "codex-auto-review", "display_name": "Codex Auto Review", "visibility": "hide"}]}))
     sys.exit(0)
 if args[:2] == ["exec", "--help"]:
-    print("Commands:\n  resume\nOptions:\n  --json\n" + ("" if os.environ.get("FAKE_OLD") else "  --output-schema <FILE>\n"))
+    print("Commands:\n  resume\nOptions:\n  --json\n" + ("" if os.environ.get("FAKE_OLD") else "  --output-schema <FILE>\n  --disable <FEATURE>\n"))
     sys.exit(0)
 if not args or args[0] != "exec":
     sys.exit(2)
@@ -61,6 +67,12 @@ if slow:
     time.sleep(slow)
 if os.environ.get("FAKE_QUOTA"):
     msg = "You've hit your usage limit. Upgrade to Pro or try again in 3 hours 12 minutes."
+    emit({"type": "error", "message": msg})
+    emit({"type": "turn.failed", "error": {"message": msg}})
+    sys.exit(1)
+model = args[args.index("-m") + 1] if "-m" in args else None
+if model and model in (os.environ.get("FAKE_UNSUPPORTED_MODELS") or "").split(","):
+    msg = f"The '{model}' model is not supported when using Codex with a ChatGPT account."
     emit({"type": "error", "message": msg})
     emit({"type": "turn.failed", "error": {"message": msg}})
     sys.exit(1)
@@ -100,13 +112,15 @@ if "tasks" in props:
     out = {"summary": "Plan simulé : un module hello.", "analysis": "Besoin simple.", "architecture": "Un fichier hello.txt.",
            "decisions": ["Utiliser un fichier texte"], "risks": [],
            "tasks": [{"title": "Créer hello", "objective": "Créer hello.txt", "context": "", "requirements": ["Texte UTF-8"],
-                      "acceptance_criteria": ["hello.txt existe"], "priority": "HIGH"}]}
+                      "acceptance_criteria": ["hello.txt existe"], "priority": "HIGH",
+                      "difficulty": os.environ.get("FAKE_DIFFICULTY") or "HIGH"}]}
 elif "verdict" in props:
     verdicts = (os.environ.get("FAKE_REVIEW_VERDICTS") or "APPROVED").split(",")
     v = verdicts[min(counter("review"), len(verdicts) - 1)]
     out = {"verdict": v, "summary": f"Revue simulée : {v}", "issues": [] if v == "APPROVED" else ["Ajouter une ligne"],
            "correction_tasks": [] if v == "APPROVED" else [{"title": "Corriger hello", "objective": "Ajouter une ligne à hello.txt",
-                                                             "context": "", "requirements": [], "acceptance_criteria": ["2 lignes"], "priority": "MEDIUM"}]}
+                                                             "context": "", "requirements": [], "acceptance_criteria": ["2 lignes"], "priority": "MEDIUM",
+                                                             "difficulty": "LOW"}]}
 else:
     out = None
 
