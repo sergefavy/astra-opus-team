@@ -12,15 +12,15 @@ comme sidecar Tauri : l'utilisateur n'installe ni Python ni Node.js.
 ## Publier une version
 
 ```bash
-git tag v0.1.0
+git tag v0.2.0
 ```
 
 ```bash
-git push origin v0.1.0
+git push origin v0.2.0
 ```
 
-Le workflow `.github/workflows/release.yml` teste, construit les trois installateurs et les dépose dans un
-**brouillon** de GitHub Release, à relire avant publication.
+Le workflow `.github/workflows/release.yml` teste et construit les trois installateurs, puis, seulement si les trois
+ont réussi, les publie dans la GitHub Release du tag avec un fichier `.sha256` pour chacun.
 
 ## Signature et notarisation
 

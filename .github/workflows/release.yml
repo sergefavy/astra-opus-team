@@ -1,6 +1,6 @@
 name: Release
 
-# Construit les installateurs et les dépose dans un brouillon de GitHub Release.
+# Construit les installateurs (macOS Apple Silicon et Intel, Windows) et les publie dans une GitHub Release.
 # Déclenchement : pousser un tag vX.Y.Z, ou lancement manuel.
 on:
   push:
@@ -75,11 +75,37 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
-      - name: Publication dans le brouillon de release
-        uses: softprops/action-gh-release@v2
+      - name: Installateurs de la plateforme
+        uses: actions/upload-artifact@v4
         with:
-          draft: true
-          files: |
+          name: installateurs-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+
+  # Une seule publication, après la réussite des trois plateformes : pas de release incomplète,
+  # pas de course entre les jobs pour créer la même release.
+  publish:
+    name: Publication
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installateurs-*
+          merge-multiple: true
+          path: dist
+      - name: Sommes de contrôle
+        working-directory: dist
+        # GitHub remplace les espaces des noms d'assets : on renomme d'abord, pour que chaque .sha256 cite le vrai nom.
+        run: |
+          for f in *; do n=$(echo "$f" | tr ' ' '-'); [ "$f" = "$n" ] || mv "$f" "$n"; done
+          for f in *; do sha256sum "$f" > "$f.sha256"; done
+          ls -l
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          generate_release_notes: true
+          files: dist/*
