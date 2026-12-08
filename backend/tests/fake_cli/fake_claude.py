@@ -59,6 +59,13 @@ if model and model in (os.environ.get("FAKE_CREDIT_MODELS") or "").split(","):
           "result": f"{model} requires usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage, to continue."})
     sys.exit(1)
 
+if os.environ.get("FAKE_ERROR_TEXT"):
+    # Échec après du travail réel (outil lancé), dont le texte cite par hasard une erreur de « model ».
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tu0", "name": "Bash", "input": {"command": "pytest"}}]}})
+    emit({"type": "result", "subtype": "error_max_turns", "is_error": True, "session_id": session, "usage": {}, "total_cost_usd": 0,
+          "result": os.environ["FAKE_ERROR_TEXT"]})
+    sys.exit(1)
+
 schema = json.loads(args[args.index("--json-schema") + 1]) if "--json-schema" in args else {}
 props = schema.get("properties", {})
 structured = None

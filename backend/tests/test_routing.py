@@ -172,3 +172,65 @@ async def test_old_codex_is_not_given_unknown_flags(app, env, monkeypatch):
     await app.team.run("GPT_CODEX", RunRequest(prompt="x", cwd=env["workspace"], mode="chat"), RunContext())
     argv = json.loads((env["state"] / "codex-last-argv.json").read_text())
     assert "--disable" not in argv
+
+
+# --- corrections après relecture -------------------------------------------------------------
+
+async def test_model_word_in_a_failed_answer_does_not_trigger_fallback(app, env, monkeypatch):
+    monkeypatch.setenv("FAKE_ERROR_TEXT", "Les tests échouent : django.core.exceptions.FieldError: Invalid model User")
+    run_id, res = await app.team.run("CLAUDE_CODE", RunRequest(prompt="x", cwd=env["workspace"], mode="develop"),
+                                     RunContext(purpose="develop", difficulty="HIGH"))
+    assert not res.ok and res.fallback_from is None and res.model == "opus"
+    assert app.team.router.unavailable["CLAUDE_CODE"] == set()
+    assert len(runs(app)) == 1  # pas de seconde exécution sur un arbre déjà modifié
+
+
+async def test_refusals_expire_after_an_hour(app, monkeypatch):
+    import astra_backend.routing as routing
+    r = app.team.router
+    r.refuse("CLAUDE_CODE", "fable")
+    assert {m["id"]: m for m in await app.team.models("CLAUDE_CODE")}["fable"]["unavailable"] is True
+    later = routing.time.time() + r.REFUSAL_TTL + 1
+    monkeypatch.setattr(routing.time, "time", lambda: later)  # horloge avancée, pas d'attente réelle
+    assert {m["id"]: m for m in await app.team.models("CLAUDE_CODE")}["fable"]["unavailable"] is False
+
+
+async def test_empty_catalog_is_not_cached(app, env, monkeypatch):
+    monkeypatch.setenv("FAKE_LOGGED_OUT", "1")
+    app.team._catalog = None
+    real = app.team._codex.resolve_executable
+    app.team._codex.resolve_executable = lambda: None  # Codex introuvable un instant
+    assert await app.team.gpt_catalog() == []
+    app.team._codex.resolve_executable = real
+    assert [m["id"] for m in await app.team.gpt_catalog()]  # relu tout de suite, pas 10 min de vide
+
+
+def test_lightest_refused_model_goes_one_up(app):
+    r = Router(app.db)
+    r.refuse("CLAUDE_CODE", "haiku")
+    assert r.pick("CLAUDE_CODE", "report", "report", None, [])["model"] == "sonnet"
+
+
+def test_gpt_rank_compares_versions_as_numbers():
+    assert gpt_rank("gpt-5.10-luna") > gpt_rank("gpt-5.9-luna")
+
+
+async def test_fixed_models_and_efforts_are_validated(app):
+    from astra_backend.app import RpcError
+    import pytest
+
+    for key, bad in [("codex.model", "-x"), ("claude.model", "opus\n"), ("codex.effort", "turbo"),
+                     ("routing.table", {"gpt.chat": {"model": "opus\n"}})]:
+        with pytest.raises(RpcError):
+            await app.settings_set(key, bad)
+    await app.settings_set("codex.model", "gpt-6-astra")
+    await app.settings_set("claude.model", None)
+    await app.settings_set("claude.effort", "xhigh")
+
+
+async def test_no_fallback_run_after_mission_cancel(app, env, monkeypatch):
+    monkeypatch.setenv("FAKE_UNSUPPORTED_MODELS", "gpt-9-astra")
+    app.team.cancelled_missions.add("mis_x")  # annulée pendant le premier essai
+    _, res = await app.team.run("GPT_CODEX", RunRequest(prompt="x", cwd=env["workspace"], mode="think"),
+                                RunContext(mission_id="mis_x", purpose="plan"))
+    assert not res.ok and res.fallback_from is None and len(runs(app)) == 1

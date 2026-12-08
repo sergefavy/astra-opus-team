@@ -69,6 +69,8 @@ async def generate_with_codex(team: Any, db: Database, project: dict[str, Any], 
     started = time.time()
     req = RunRequest(prompt=image_prompt(prompt, size, quality, refs), cwd=root, mode="image")
     _, res = await team.run("GPT_CODEX", req, RunContext(conversation_id, project["id"], None, task_id, "image"))
+    if res.cancelled:
+        raise ImageServiceError("Génération annulée.")
     if res.quota_reached:
         raise ImageServiceError("Quota de Codex atteint : réessayez après sa réinitialisation, "
                                 "ou passez par la clé d'API dans Paramètres → GPT Image.")

@@ -58,7 +58,7 @@ class Orchestrator:
         self.approvals, self.locks = approvals, locks
         self._mission_tasks: dict[str, asyncio.Task[None]] = {}
         self._resume_events: dict[str, asyncio.Event] = {}
-        self._cancel_flags: set[str] = set()
+        self._cancel_flags: set[str] = team.cancelled_missions  # partagé : l'équipe ne relance pas une mission annulée
         self._chat_tasks: dict[str, asyncio.Task[None]] = {}
 
     # ======================================================================

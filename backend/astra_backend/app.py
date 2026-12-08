@@ -43,7 +43,7 @@ SENSITIVE_SETTINGS = {
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-_MODEL_NAME = re.compile(r"^[@A-Za-z0-9][\w.:@\[\]-]{0,99}$")
+_MODEL_NAME = re.compile(r"[@A-Za-z0-9][\w.:@\[\]-]{0,99}")  # avec fullmatch : ni tiret initial ni retour à la ligne
 
 
 def _clean_routing_table(value: Any) -> dict[str, dict[str, str]]:
@@ -55,7 +55,7 @@ def _clean_routing_table(value: Any) -> dict[str, dict[str, str]]:
         if key not in DEFAULT_ROUTES or not isinstance(row, dict):
             raise RpcError("invalid", f"Route inconnue : {key}")
         model, effort = str(row.get("model") or ""), str(row.get("effort") or "")
-        if model and not _MODEL_NAME.match(model):
+        if model and not _MODEL_NAME.fullmatch(model):
             raise RpcError("invalid", f"Nom de modèle invalide : {model}")
         if effort and effort not in set(EFFORTS["GPT_CODEX"]) | set(EFFORTS["CLAUDE_CODE"]):
             raise RpcError("invalid", f"Effort inconnu : {effort}")
@@ -238,7 +238,7 @@ class App:
         s.setdefault("git.default_branch", "main")
         s.setdefault("ui.theme", "system")
         s.setdefault("routing.auto", True)
-        s.setdefault("image.provider", "codex")
+        s["image.provider"] = self.image_provider()
         s["image.configured"] = self.images.configured()
         return s
 
@@ -249,6 +249,10 @@ class App:
             value = max(0, min(int(value), 10))
         if key == "routing.table":
             value = _clean_routing_table(value)
+        if key in ("codex.model", "claude.model") and value and not _MODEL_NAME.fullmatch(str(value)):
+            raise RpcError("invalid", f"Nom de modèle invalide : {value}")
+        if key in ("codex.effort", "claude.effort") and value and value not in EFFORTS["GPT_CODEX"] + EFFORTS["CLAUDE_CODE"]:
+            raise RpcError("invalid", f"Effort inconnu : {value}")
         if key == "image.provider" and value not in ("codex", "api"):
             raise RpcError("invalid", "Fournisseur d'images inconnu (codex ou api).")
         if key == "codex.allow_write" and value:
@@ -405,7 +409,10 @@ class App:
                 raise SecurityError("Génération annulée : budget atteint.")
 
     def image_provider(self) -> str:
-        return "api" if self.db.get_setting("image.provider") == "api" else "codex"
+        chosen = self.db.get_setting("image.provider")
+        if chosen is None:  # jamais choisi : une clé d'API déjà enregistrée garde son fournisseur
+            return "api" if self.images.configured() else "codex"
+        return "api" if chosen == "api" else "codex"
 
     async def image_status(self) -> dict[str, Any]:
         """Fournisseur d'images : Codex (abonnement, par défaut) ou l'API OpenAI (clé dédiée)."""

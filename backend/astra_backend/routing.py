@@ -8,6 +8,7 @@ plus fort des modèles que ce compte propose. Claude : alias officiels de Claude
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
 DIFFICULTIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
@@ -56,12 +57,12 @@ def is_model_unavailable(text: str | None) -> bool:
     return bool(text and UNAVAILABLE_RE.search(text))
 
 
-def gpt_rank(slug: str) -> tuple[int, float]:
-    """Rang d'un modèle GPT : famille (luna < terra < astra) puis génération (6 > 5.6). Inconnu : milieu."""
+def gpt_rank(slug: str) -> tuple[int, tuple[int, ...]]:
+    """Rang d'un modèle GPT : famille (luna < terra < astra) puis génération (6 > 5.10 > 5.9). Inconnu : milieu."""
     s = slug.lower()
     family = next((r for name, r in GPT_FAMILIES.items() if name in s), 2)
-    m = re.search(r"gpt-(\d+(?:\.\d+)?)", s)
-    return family, float(m.group(1)) if m else 0.0
+    m = re.search(r"gpt-(\d+(?:\.\d+)*)", s)
+    return family, tuple(int(x) for x in m.group(1).split(".")) if m else ()
 
 
 def claude_tier(model: str) -> int:
@@ -97,6 +98,20 @@ class Router:
     def __init__(self, db: Any):
         self.db = db
         self.unavailable: dict[str, set[str]] = {"GPT_CODEX": set(), "CLAUDE_CODE": set()}
+        self._refused_at: dict[tuple[str, str], float] = {}
+
+    REFUSAL_TTL = 3600.0  # un refus est retenté au bout d'une heure : l'offre ou les crédits ont pu changer
+
+    def refuse(self, agent: str, model: str) -> None:
+        self.unavailable[agent].add(model)
+        self._refused_at[(agent, model)] = time.time()
+
+    def prune(self) -> None:
+        now = time.time()
+        for (agent, model), at in list(self._refused_at.items()):
+            if now - at > self.REFUSAL_TTL:
+                self.unavailable[agent].discard(model)
+                del self._refused_at[(agent, model)]
 
     def auto(self) -> bool:
         v = self.db.get_setting("routing.auto")
@@ -113,6 +128,7 @@ class Router:
 
     def _choices(self, agent: str, catalog: list[dict[str, Any]]) -> list[str]:
         """Modèles utilisables automatiquement, du plus léger au plus fort (modèles masqués exclus)."""
+        self.prune()
         if agent == "GPT_CODEX":
             ids = [m["id"] for m in catalog if not m.get("hidden")] or [m["id"] for m in catalog]
         else:
@@ -126,7 +142,8 @@ class Router:
         if model == STRONG:
             return choices[-1] if choices else None
         if model in self.unavailable[agent]:
-            return self.lower(agent, model, catalog)
+            # Refusé : le modèle juste en dessous, sinon (c'était déjà le plus léger) le plus léger qui reste.
+            return self.lower(agent, model, catalog) or (choices[0] if choices else None)
         return model
 
     def lower(self, agent: str, model: str, catalog: list[dict[str, Any]]) -> str | None:

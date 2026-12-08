@@ -42,7 +42,7 @@ export function SettingsPage() {
             <Field label="Modèle fixe" hint={fixedHint(s, "Catalogue lu sur votre compte. « Autre… » pour un modèle qui n'y figure pas (ex. gpt-6-astra sur une offre qui le propose).")}>
               <ModelSelect value={s["codex.model"]} options={codexModels} onChange={(v) => set("codex.model", v)} free />
             </Field>
-            <Field label="Niveau de réflexion">
+            <Field label="Niveau de réflexion fixe" hint={s["routing.auto"] === false ? undefined : "Ignoré tant que le choix automatique est activé."}>
               <EffortSelect value={s["codex.effort"]} efforts={effortsOf(codexModels, s["codex.model"], efforts.GPT_CODEX)} onChange={(v) => set("codex.effort", v)} />
             </Field>
           </div>
@@ -61,7 +61,7 @@ export function SettingsPage() {
             <Field label="Modèle fixe" hint={fixedHint(s, "Alias officiels de Claude Code, ou « Autre… » pour un nom complet.")}>
               <ModelSelect value={s["claude.model"]} options={claudeModels} onChange={(v) => set("claude.model", v)} free />
             </Field>
-            <Field label="Niveau de réflexion">
+            <Field label="Niveau de réflexion fixe" hint={s["routing.auto"] === false ? undefined : "Ignoré tant que le choix automatique est activé."}>
               <EffortSelect value={s["claude.effort"]} efforts={effortsOf(claudeModels, s["claude.model"], efforts.CLAUDE_CODE)} onChange={(v) => set("claude.effort", v)} />
             </Field>
           </div>
@@ -203,7 +203,7 @@ function effortsOf(models: ModelOption[], model: string | undefined, fallback: s
 }
 
 function fixedHint(s: Record<string, any>, base: string): string {
-  return s["routing.auto"] === false ? base : `${base} Utilisé seulement si le choix automatique est désactivé.`;
+  return s["routing.auto"] === false ? base : `${base} Ignoré tant que le choix automatique est activé.`;
 }
 
 function PathInput({ value, onSave }: { value?: string; onSave: (v: string) => void }) {

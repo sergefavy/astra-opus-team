@@ -49,6 +49,7 @@ class AgentTeam:
         self._quota_hits: dict[str, dict[str, Any]] = {}  # dernier refus pour limite d'usage, par agent
         self.closing = False
         self.router = Router(db)
+        self.cancelled_missions: set[str] = set()  # missions annulées (rempli par l'orchestrateur)
         self._catalog: tuple[float, list[dict[str, Any]]] | None = None  # catalogue GPT, mis en cache 10 min
 
     # -- adaptateurs (reconstruits à chaque appel : les paramètres peuvent changer)
@@ -120,11 +121,13 @@ class AgentTeam:
                 except ValueError:
                     items = []
         catalog = gpt_catalog(items if isinstance(items, list) else [])
-        self._catalog = (time.time(), catalog)
+        # Un échec passager (Codex absent, délai) n'est pas gardé : on relira au prochain appel.
+        self._catalog = (time.time(), catalog) if catalog else None
         return catalog
 
     async def models(self, agent: str) -> list[dict[str, Any]]:
         """Modèles proposés, avec leurs efforts. GPT : catalogue du compte ; Claude : alias officiels de Claude Code."""
+        self.router.prune()
         if agent == "GPT_CODEX":
             catalog = await self.gpt_catalog(refresh=True)
         else:
@@ -186,12 +189,13 @@ class AgentTeam:
         req.model = req.model or self.model_for(agent)
         req.effort = req.effort or self.effort_for(agent)
         run_id, result = await self._run_once(agent, req, ctx)
-        if not result.ok and not result.quota_reached and not result.cancelled and req.model \
-                and is_model_unavailable(f"{result.error or ''} {result.text or ''}"):
+        if not result.ok and not result.quota_reached and not result.cancelled and not result.worked and req.model \
+                and not self.closing and not (ctx.mission_id and ctx.mission_id in self.cancelled_missions) \
+                and is_model_unavailable((result.error or "")[:400]):
             # Modèle refusé par le compte (absent de l'offre, crédits payants exigés) : on retient le refus
             # et on relance une fois avec le modèle disponible juste en dessous.
             refused = req.model
-            self.router.unavailable[agent].add(refused)
+            self.router.refuse(agent, refused)
             lower = self.router.lower(agent, refused, catalog)
             if lower:
                 req.model = lower
@@ -221,7 +225,11 @@ class AgentTeam:
         self.bus.emit("run.started", info)
         self.db.audit(agent, "run.start", ctx.project_id or "", {"run_id": run_id, "purpose": ctx.purpose, "mode": req.mode})
 
+        worked = False
+
         def sink(ev: dict[str, Any]) -> None:
+            nonlocal worked
+            worked = worked or ev.get("type") in ("tool", "command", "file_change")
             self.db.insert("run_events", {"run_id": run_id, "ts": time.time(), "type": ev.get("type"), "data": ev})
             self.bus.emit("run.event", {"run_id": run_id, "agent": agent, "conversation_id": ctx.conversation_id,
                                         "mission_id": ctx.mission_id, "task_id": ctx.task_id, "event": ev})
@@ -234,6 +242,7 @@ class AgentTeam:
             self._active.pop(run_id, None)
             self._adapters_by_run.pop(run_id, None)
             shutil.rmtree(workdir, ignore_errors=True)
+        result.worked = worked  # un refus de modèle arrive avant tout travail
         if result.quota_reached:
             self._quota_hits[agent] = {"at": time.time(), "message": (result.error or "")[:500]}
             self.db.audit(agent, "quota.reached", ctx.project_id or "", {"run_id": run_id})

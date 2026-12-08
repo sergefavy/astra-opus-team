@@ -90,7 +90,7 @@ npm run dev:web          # http://127.0.0.1:1420
 Tests :
 
 ```bash
-npm run test:backend     # 87 tests, CLI simulées, aucun compte requis
+npm run test:backend     # 96 tests, CLI simulées, aucun compte requis
 ```
 
 ```bash

@@ -59,3 +59,22 @@ def test_new_images_reads_only_this_thread(tmp_path):
     assert [f.name for f in new_images(since, "fil-a", tmp_path)] == ["exec-1.png"]
     assert new_images(since, None, tmp_path) == []
     assert new_images(since + 3600, "fil-a", tmp_path) == []  # ancienne image : ignorée
+
+
+async def test_existing_api_key_keeps_api_provider(app):
+    app.image_set_key("sk-test")
+    assert app.image_provider() == "api"  # réglage jamais choisi + clé déjà enregistrée : rien ne change
+    app.db.set_setting("image.provider", "codex")
+    assert app.image_provider() == "codex"
+
+
+async def test_cancelled_codex_image_is_reported_as_cancelled(app, env, monkeypatch):
+    from astra_backend.cli_adapters import RunResult
+
+    async def cancelled(*a, **k):
+        return "run_x", RunResult(ok=False, exit_code=None, session_id=None, text="", structured=None, usage={},
+                                  error="Interrompu par l'utilisateur.", cancelled=True)
+    monkeypatch.setattr(app.team, "run", cancelled)
+    p = app.projects.create("ImgCancel", str(env["workspace"]))
+    with pytest.raises(ImageServiceError, match="annulée"):
+        await app.image_generate(p["id"], "un logo")

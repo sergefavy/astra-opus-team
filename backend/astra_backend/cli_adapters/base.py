@@ -99,6 +99,7 @@ class RunResult:
     effort: str | None = None
     route: str | None = None
     fallback_from: str | None = None  # modèle refusé par le compte, remplacé par `model`
+    worked: bool = False  # au moins un outil, une commande ou une modification pendant le run
 
 
 # Messages de limite d'usage des abonnements (Codex, Claude Code), testés seulement sur les échecs.
