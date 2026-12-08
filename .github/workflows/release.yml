@@ -114,6 +114,9 @@ jobs:
         working-directory: dist
         # GitHub remplace les espaces des noms d'assets : on renomme d'abord, pour que chaque .sha256 cite le vrai nom.
         run: |
+          # Les artefacts gardent leurs sous-dossiers (dmg/, msi/, nsis/) : on les aplatit d'abord.
+          find . -mindepth 2 -type f -exec mv {} . \;
+          find . -mindepth 1 -type d -empty -delete
           for f in *; do n=$(echo "$f" | tr ' ' '-'); [ "$f" = "$n" ] || mv "$f" "$n"; done
           for f in *; do sha256sum "$f" > "$f.sha256"; done
           ls -l
